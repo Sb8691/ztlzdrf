@@ -39,9 +39,10 @@ const STYLES = `
   --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
   --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
   /* One colour, one meaning, in every chart (step 13c): blue is the top station, plum the base (apart
-     from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), new snow a
-     lighter blue, rain blue-green, the gusts a see-through blue over the mean wind. */
-  --top: #2a78d6; --base: #934a85; --snow: #6aabf1; --rain: #009b7d; --gust: rgba(42, 120, 214, 0.16);
+     from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), the gusts a
+     see-through blue over the mean wind. In "Zrážky" (step 14c, the owner's choice) new snow is green
+     and rain a lighter blue: ΔE 22 for deuteranopia, 25 seen (dark: 21 and 24). */
+  --top: #2a78d6; --base: #934a85; --snow: #2f9e44; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
   /* Warning only: amber for "watch out", the darker orange for "bad" - gusts over the day rules'
      limits, reduced and poor visibility; the tiles' warning background and text. */
   --warn-1: #f3d9a8; --warn-2: #dc8f2e; --warn-2-text: #1d2125;
@@ -55,7 +56,7 @@ const STYLES = `
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
     --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
     --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
-    --top: #3987e5; --base: #a95f9b; --snow: #7ab4f0; --rain: #00a888; --gust: rgba(57, 135, 229, 0.24);
+    --top: #3987e5; --base: #a95f9b; --snow: #3ba556; --rain: #5a9ff0; --gust: rgba(57, 135, 229, 0.24);
     --warn-1: #5a4626; --warn-2: #c98330; --warn-2-text: #14171a;
     --warn-bg: #33291a; --warn-text: #e8c489;
     --vis-good: #2a3036;

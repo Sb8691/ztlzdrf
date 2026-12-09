@@ -473,7 +473,10 @@ function gustRefs(r) {
 
 /** A legend's entry: a small sample drawn by `sample(x, y)` (10 units wide) and its word. */
 function keyItem(text, sample) {
-  return { w: 14 + text.length * CHAR_W, draw: (x, y) => sample(x, y) + `<text class="sk-tick" x="${(x + 14).toFixed(1)}" y="${y}">${esc(text)}</text>` };
+  // An "m" or "w" is about 1.6 of an average character, and a last "ď", "ť" or "ľ" reaches out with its
+  // caron: both ran past the chart's right edge in a right-aligned legend (step 14c).
+  const wide = (text.match(/[mwMW]/g) || []).length + (/[ďťľ]$/.test(text) ? 1 : 0);
+  return { w: 14 + (text.length + wide * 0.6) * CHAR_W, draw: (x, y) => sample(x, y) + `<text class="sk-tick" x="${(x + 14).toFixed(1)}" y="${y}">${esc(text)}</text>` };
 }
 
 /**
@@ -524,6 +527,13 @@ function gustKey(r, named) {
     keyItem(`${r.gustFairKmh} ${GUST_WORD.fair}`, dashed),
     keyItem(`${r.gustBadKmh} ${GUST_WORD.bad}`, dashed),
   ];
+}
+
+/** The legend of "Zrážky" (step 14c): which colour is snow and which rain - only the kinds the chart
+ * shows; both are millimetres of water, the unit is in the title. */
+function fallKey(snow, rain) {
+  const swatch = (cls) => (x, y) => `<rect class="sk-bar ${cls} sk-swatch" x="${x.toFixed(1)}" y="${(y - 8).toFixed(1)}" width="10" height="9" rx="2"/>`;
+  return [...(snow ? [keyItem("sneh", swatch("sk-snow"))] : []), ...(rain ? [keyItem("dážď", swatch("sk-rain"))] : [])];
 }
 
 /** Hourly stamps as runs of consecutive hours: "11:00–13:00, 15:00". */
@@ -703,6 +713,17 @@ function cmText(v) {
   return `${num(v, v < 10 ? 1 : 0)}${NB}cm`;
 }
 
+/** Snow as the water it came from (step 14c: "Zrážky" has one scale, in millimetres) - the inverse of
+ * ski-core's snowCm, which makes centimetres of the precipitation with the same ratio. */
+function snowMm(cm, r) {
+  return has(cm) ? cm / r.snowCmPerMm : null;
+}
+
+/** Millimetres as the chart writes them: tenths under 10 mm. */
+function mmText(v) {
+  return `${num(v, v < 10 ? 1 : 0)}${NB}mm`;
+}
+
 /**
  * The head over "Dnes" (step 14; from step 14b only there, the section's heading names the day): the
  * day's sky in a word, the temperature range at the top, the new snow of the lift hours, the strongest
@@ -722,7 +743,7 @@ function dayHead(d, cfg, dayEntry) {
   const bits = [
     `<span>${skyMark(L.sky)}</span>`,
     over(warmTop, `hore ${L.topTemp ? esc(range(L.topTemp.min, L.topTemp.max, "°C")) : dash}`, warmTop ? "hore nad nulou" : ""),
-    `<span>nový sneh ${has(L.snowCm) ? `<b>${cmText(L.snowCm)}</b>` : dash}</span>`,
+    `<span>sneh ${has(L.snowCm) ? `<b>${mmText(snowMm(L.snowCm, r))}</b>` : dash}</span>`,
     ...(rain ? [over(true, `dážď ${num(L.rainMm, 1)}${NB}mm`, "dážď hore")] : []),
     over(windy, `nárazy ${has(L.gustKmh) ? `do ${num(L.gustKmh)}${NB}km/h` : dash}`, windy ? `nad ${L.gustKmh > r.gustBadKmh ? `${r.gustBadKmh}${NB}km/h: ${GUST_WORD.bad}` : `${r.gustFairKmh}${NB}km/h: ${GUST_WORD.fair}`}` : ""),
     `<span>slnko ${has(L.sunHours) ? `${num(L.sunHours, 1)}${NB}h` : dash}</span>`,
@@ -741,7 +762,7 @@ function summaryWords(L, r) {
   return [
     `teplota hore ${span(L.topTemp)}, dole ${span(L.baseTemp)}`,
     wind.length ? wind.join(", ") : "vietor –",
-    `nový sneh ${has(L.snowCm) ? cmText(L.snowCm) : "–"}`,
+    `sneh ${has(L.snowCm) ? mmText(snowMm(L.snowCm, r)) : "–"}`,
     ...(has(L.rainMm) && L.rainMm >= 0.05 ? [`dážď ${u(L.rainMm, "mm", 1)}`] : []),
     `slnko ${u(L.sunHours, "h", 1)}`,
   ];
@@ -751,9 +772,9 @@ function summaryWords(L, r) {
  * A summary day's marks in a row (step 14), muted and narrower than an hourly day: the temperature as
  * two upright bars from the lowest to the highest value - the top's and the base's - with the numbers
  * at their ends; the wind as a column of the strongest mean wind with a lighter top up to the strongest
- * gust, its part over the limits amber and orange as in the hourly band (the same bandZones); new snow
- * and rain as one column of the lift hours' mean per hour - the row's unit - with the day's total over
- * it. Nothing for the visibility.
+ * gust, its part over the limits amber and orange as in the hourly band (the same bandZones); what
+ * falls ("fall", step 14c) as a column of the lift hours' mean per hour - the row's unit - with the
+ * day's total over it, one for new snow and one for rain. Nothing for the visibility.
  */
 function summaryMarks(what, L, col, yOf, r) {
   const mid = (col.x0 + col.x1) / 2;
@@ -783,11 +804,26 @@ function summaryMarks(what, L, col, yOf, r) {
       svg += n(mid, yOf(Math.max(L.gustKmh, mean)) - 3, num(L.gustKmh));
     }
   } else {
-    const total = what === "snow" ? L.snowCm : L.rainMm;
-    if (has(total) && total >= 0.05 && L.hours) {
-      svg += `<rect class="sk-bar ${what === "snow" ? "sk-snow" : "sk-rain"}" x="${(mid - 7).toFixed(1)}" y="${yOf(total / L.hours).toFixed(1)}" width="14" height="${(yOf(0) - yOf(total / L.hours)).toFixed(1)}"/>`;
-      svg += n(mid, yOf(total / L.hours) - 3, what === "snow" ? cmText(total) : `${num(total, 1)}${NB}mm`);
-    }
+    // "Zrážky" (step 14c): snow and rain of the day in millimetres of water on the row's one scale, each
+    // a column of its mean per lift hour with its total over it. Alone a column stands in the middle;
+    // when the day has both, snow on the left and rain on the right, each total written outward from
+    // its column so the two never meet.
+    const falls = [
+      { total: snowMm(L.snowCm, r), cls: "sk-snow" },
+      { total: L.rainMm, cls: "sk-rain" },
+    ]
+      .map((f) => ({ ...f, text: (v) => mmText(v) }))
+      .filter((f) => has(f.total) && f.total >= 0.05 && L.hours);
+    const both = falls.length === 2;
+    falls.forEach((f, k) => {
+      const w = both ? 10 : 14;
+      const x = both ? (k ? mid + 3 : mid - 13) : mid - 7;
+      const y = yOf(f.total / L.hours);
+      svg += `<rect class="sk-bar ${f.cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${(yOf(0) - y).toFixed(1)}"/>`;
+      svg += both
+        ? `<text class="sk-snum" x="${(k ? x : x + w).toFixed(1)}" y="${(y - 3).toFixed(1)}" text-anchor="${k ? "start" : "end"}">${esc(f.text(f.total))}</text>`
+        : n(mid, y - 3, f.text(f.total));
+    });
   }
   return `<g class="sk-sum">${svg}</g>`;
 }
@@ -796,8 +832,8 @@ function summaryMarks(what, L, col, yOf, r) {
  * The chart over the lift hours (step 12b; one chart since step 14, drawn in two sections since step
  * 14b): small panels over each day's lift hours - temperature at the top and the base with the 0 °C line,
  * the wind at the top (the mean wind a line, the gusts a band over it, amber and orange above the day
- * rules' limits, step 13c), what falls at the top - new snow in centimetres and rain in millimetres, each
- * a lower panel of its own and only when there is any - and a strip of the visibility at the top hour by
+ * rules' limits, step 13c), what falls at the top - snow and rain in millimetres of water in one lower
+ * panel, "Zrážky" (step 14c), only when there is any - and a strip of the visibility at the top hour by
  * hour (step 13b).
  *
  * `count` 1 is "Dnes": one day with its head over it (dayHead), its lines named at their ends and its
@@ -850,9 +886,11 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
     const col = cols[days.indexOf(d)];
     parts.push({ d, from, to: h.timesMs.length - 1, col });
   });
-  // What falls at the top is snow in centimetres or rain in millimetres, never both in one hour; an
-  // hour whose kind is unknown (no temperature) is neither. A skier counts snow in centimetres.
+  // What falls at the top is snow or rain, never both in one hour; an hour whose kind is unknown (no
+  // temperature) is neither.
   const rain = lines.precip.map((v, i) => (has(v) && has(lines.snow[i]) ? (lines.snow[i] > 0 ? 0 : v) : null));
+  // The snow hours' precipitation: "Zrážky" draws snow as the water it came from (step 14c).
+  const snowWater = lines.precip.map((v, i) => (has(v) && has(lines.snow[i]) ? (lines.snow[i] > 0 ? v : 0) : null));
   const sums = days.filter((d) => d.kind === "summary");
 
   // The night before each day: the day's own model where it holds the whole night, else the other's.
@@ -878,7 +916,9 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
   const anyRain = rain.some((v) => has(v) && v >= 0.05) || sums.some((d) => has(d.day.rainMm) && d.day.rainMm >= 0.05);
 
   const nowX = hourlyDays.some((d) => nowMs >= d.day.openMs && nowMs <= d.day.closeMs) ? xOf(nowMs) : null;
-  const base = { xOf, cols, nowX, right, ends: one, width: W };
+  // `width` bounds the rows' legends: the part of the chart in view before it is scrolled, so a legend
+  // right-aligned in its title row is never out of sight on a narrow screen (step 14c).
+  const base = { xOf, cols, nowX, right, ends: one, width: Math.min(W, px / scale) };
   const top = has(nowX) ? NOW_ROW_H : 0;
   const over = (what) => (yOf) => sums.map((d) => summaryMarks(what, d.day, cols[days.indexOf(d)], yOf, r)).join("");
   const extra = (f) => sums.flatMap((d) => f(d.day)).filter(has);
@@ -892,10 +932,10 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
     const next = shownNights.find((m) => m.k === n.k + 1);
     const ahead = (next ? (at(next) - x) / 2 : W - x) - 2;
     const room = n.k === 0 ? ahead - 2 : 2 * Math.min(x - Math.max(prevRight, PAD.left - 8) - 4, ahead);
-    const amount = n.cm === null ? "–" : `+${cmText(n.cm)}`;
+    const amount = n.cm === null ? "–" : `+${mmText(snowMm(n.cm, r))}`;
     const text = [`v noci ${amount}`, `noc ${amount}`, amount].find((t) => t.length * DAY_CHAR_W <= room) || amount;
     prevRight = n.k === 0 ? x + text.length * DAY_CHAR_W : x + (text.length * DAY_CHAR_W) / 2;
-    const tip = `Nový sneh hore v noci pred dňom ${headName(days[n.k].date, nowMs, cfg)} (${clockOf(n.fromMs, tz)}–${clockOf(n.toMs, tz)}): ${n.cm === null ? "bez údaja" : cmText(n.cm)}, model ${n.model}`;
+    const tip = `Sneh hore v noci pred dňom ${headName(days[n.k].date, nowMs, cfg)} (${clockOf(n.fromMs, tz)}–${clockOf(n.toMs, tz)}): ${n.cm === null ? "bez údaja" : `${mmText(snowMm(n.cm, r))} zrážok`}, model ${n.model}`;
     // The word over the gap between the two days (or over the first day's edge), a short line down to it.
     return {
       x,
@@ -917,9 +957,15 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
       { data: lines.gust, cls: "sk-gust", label: "nárazy", labelCls: "sk-soft" },
       { data: lines.wind, cls: "sk-mean", label: "priemer", labelCls: "sk-strong" },
     ], { ...base, floor: 0, under: (yOf) => bandZones(h, lines.wind, lines.gust, gustZones(r, true), xOf, yOf), refs: gustRefs(r), key: gustKey(r, one), extra: extra((L) => [L.windKmh, L.gustKmh]), over: over("wind"), room: sums.length ? "up" : null }),
-    // A panel only for what falls: a dry stretch gets one line of text under the chart instead.
-    ...(anySnow ? [panel(h, "Nový sneh hore (cm za hodinu)", [{ data: lines.snow, cls: "sk-snow" }], { ...base, height: FALL_H, bars: true, floor: 0, ceil: 1, marks, extra: extra((L) => [has(L.snowCm) && L.hours ? L.snowCm / L.hours : null]), over: over("snow"), room: sums.length ? "up" : null })] : []),
-    ...(anyRain ? [panel(h, "Dážď hore (mm za hodinu)", [{ data: rain, cls: "sk-rain" }], { ...base, height: FALL_H, bars: true, floor: 0, ceil: 1, extra: extra((L) => [has(L.rainMm) && L.hours ? L.rainMm / L.hours : null]), over: over("rain"), room: sums.length ? "up" : null })] : []),
+    // A panel only for what falls: a dry stretch gets one line of text under the chart instead. Snow
+    // and rain share it (step 14c, the owner's "Zrážky") on one scale in millimetres of water: an hour
+    // is one or the other, so its bar is green for snow or blue for rain.
+    ...(anySnow || anyRain
+      ? [panel(h, "Zrážky (mm za hodinu)", [
+          { data: snowWater, cls: "sk-snow" },
+          { data: rain, cls: "sk-rain" },
+        ], { ...base, height: FALL_H, bars: true, floor: 0, ceil: 1, marks, key: fallKey(anySnow, anyRain), extra: extra((L) => [has(L.snowCm) && L.hours ? snowMm(L.snowCm, r) / L.hours : null, has(L.rainMm) && L.hours ? L.rainMm / L.hours : null]), over: over("fall"), room: sums.length ? "up" : null })]
+      : []),
   ];
   const visParts = cfg.weather.visibility
     ? parts.map((p) => ({ name: one ? "" : headName(p.d.date, nowMs, cfg), timesMs: h.timesMs.slice(p.from, p.to + 1), cells: lines.vis.slice(p.from, p.to + 1), x0: p.col.x0, x1: p.col.x1, words: p.col.x1 - p.col.x0 >= NARROW_DAY }))
@@ -981,7 +1027,7 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
   const height = one ? y + AXIS_H - 6 : y - 8;
   // One strip per hour over all the panels: pointing at it names that hour's values.
   const unit = (v, u, digits = 0) => (has(v) ? `${num(v, digits)}${NB}${u}` : "–");
-  const fell = (i) => (!has(lines.precip[i]) || !has(lines.snow[i]) ? "zrážky –" : lines.snow[i] > 0 ? `nový sneh ${unit(lines.snow[i], "cm", 1)}` : lines.precip[i] > 0 ? `dážď ${unit(lines.precip[i], "mm", 1)}` : "bez zrážok");
+  const fell = (i) => (!has(lines.precip[i]) || !has(lines.snow[i]) ? "zrážky –" : lines.snow[i] > 0 ? `sneh ${unit(lines.precip[i], "mm", 1)}` : lines.precip[i] > 0 ? `dážď ${unit(lines.precip[i], "mm", 1)}` : "bez zrážok");
   // The level, its cause and the visibility model's distance: "viditeľnosť zlá: hore v oblaku (v okolí 12 km)".
   const km = (m) => `${num(m / 1000, m < 10000 ? 1 : 0)}${NB}km`;
   const sight = (c) => {
@@ -1025,7 +1071,7 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
     };
     const gusts = has(peak(gust)) ? [`nárazy do ${num(peak(gust))}${NB}km/h`, overAt(r.gustFairKmh), overAt(r.gustBadKmh)].filter(Boolean).join(", ") : "";
     const L = p.d.day;
-    const fall = [has(L.snowCm) && L.snowCm >= 0.05 ? `nový sneh hore ${num(L.snowCm, 1)}${NB}cm` : "", has(L.rainMm) && L.rainMm >= 0.05 ? `dážď hore ${num(L.rainMm, 1)}${NB}mm` : ""].filter(Boolean);
+    const fall = [has(L.snowCm) && L.snowCm >= 0.05 ? `sneh hore ${num(snowMm(L.snowCm, r), 1)}${NB}mm` : "", has(L.rainMm) && L.rainMm >= 0.05 ? `dážď hore ${num(L.rainMm, 1)}${NB}mm` : ""].filter(Boolean);
     const dry = has(L.snowCm) && has(L.rainMm) && !fall.length;
     const vis = sl(lines.vis);
     return [
@@ -1041,7 +1087,7 @@ function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntri
   // The night's snow opens the sentence of the day it leads to, so it cannot be read as the day before's.
   const nightWords = (k) => {
     const night = shownNights.find((n) => n.k === k);
-    return night ? [`v noci pred týmto dňom nový sneh ${night.cm === null ? "bez údaja" : cmText(night.cm)}`] : [];
+    return night ? [`v noci pred týmto dňom sneh ${night.cm === null ? "bez údaja" : mmText(snowMm(night.cm, r))}`] : [];
   };
   let label;
   if (one) {
@@ -1174,9 +1220,9 @@ function nowFacts(resort, entry, cfg, ava, liftDate, nowMs) {
   const raining = !!top && top.sky[i] === "rain";
   if (S) {
     const notes = [];
-    // Snow in centimetres of new snow, rain in millimetres - as in the charts below.
+    // Snow and rain alike in millimetres of water (step 14c) - as in "Zrážky" below; the sky word says which.
     const wet = has(S.precipMm[i]) && S.precipMm[i] >= cfg.weather.precipMinMm;
-    if (wet) notes.push(S.sky[i] === "snow" ? `${num(S.precipMm[i] * cfg.rules.snowCmPerMm, 1)}${NB}cm snehu za hodinu` : `${num(S.precipMm[i], 1)}${NB}mm za hodinu`);
+    if (wet) notes.push(`${num(S.precipMm[i], 1)}${NB}mm za hodinu`);
     else if (has(S.precipMm[i])) notes.push("bez zrážok");
     if (top && base && top.sky[i] === "snow" && base.sky[i] === "rain") notes.push("dole dážď");
     sky = skyMark(S.sky[i]) + (notes.length ? `<small>${notes.join(" · ")}</small>` : "");
@@ -1380,19 +1426,19 @@ function method(cfg, runs) {
   return (
     `<details class="sk-method"><summary>Ako čítať tabuľky?</summary>` +
     `<p><b>Dole</b> je najnižšia stanica lanovky, <b>hore</b> najvyššia. Všetko je <b>predpoveď modelu, nie meranie</b> – aj „Počasie teraz“ pre túto hodinu: pri strediskách nie je verejná meteorologická stanica so živými dátami.</p>` +
-    `<p><b>Počasie teraz</b> je hodina modelu najbližšia k času čítania: teplota hore a dole, vietor a nárazy hore, obloha so zrážkami pre hornú stanicu (sneženie v centimetroch nového snehu za hodinu, dážď v milimetroch; keď hore sneží a dole prší, je to pripísané), viditeľnosť hore a lavínový stupeň. Dlaždica má jantárové pozadie, keď je hodnota za hranicou: teplota hore alebo dole <b>nad nulou</b> (dážď, mokrý a ťažký sneh), nárazy nad ${r.gustFairKmh}${NB}km/h, dážď hore a zlá viditeľnosť – vždy aj so slovom, prečo. Lavínový stupeň je jeden; hore a dole zvlášť je len vtedy, keď správa dáva ich výškam rôzny. Pod ním je tendencia na ďalší deň a oblasť, pre ktorú správa platí.</p>` +
-    `<p><b>Dnes</b> je graf dnešného dňa len na čas, keď idú lanovky${liftHoursText(cfg)}; po záverečnej ukazuje zajtrajšok a nadpis sa zmení na <b>Zajtra</b>. Riadky: teplota hore a dole s hladinou 0${NB}°C; vietor hore – plná čiara je priemerný vietor vo výške stanice, svetlomodrá plocha nad ňou siaha po nárazy; to, čo hore padá – nový sneh v centimetroch za hodinu a dážď v milimetroch (čo z toho, určuje teplota hornej stanice; tieto dva riadky sú nižšie a sú tam len vtedy, keď niečo padá, inak je pod grafom jedna veta)${w.visibility ? "; a pásik viditeľnosti hore po hodinách podľa toho istého pravidla ako dlaždica „Viditeľnosť hore“ (nižšie) – prázdne políčko je hodina bez údaja, ukázaním na úsek sa vypíše jeho stav" : ""}. Prerušované čiary vo vetre sú hranice ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h z pravidiel hodnotenia dňa tejto stránky (nie predpis strediska): nad ${r.gustFairKmh}${NB}km/h je ${GUST_WORD.fair}, nad ${r.gustBadKmh}${NB}km/h ${GUST_WORD.bad}; čísla sú na osi, význam nad riadkom. Časť nárazov nad ${r.gustFairKmh}${NB}km/h je preto jantárová, nad ${r.gustBadKmh}${NB}km/h oranžová. Nad grafom je súhrn dňa: obloha jedným slovom, teplota hore od najnižšej po najvyššiu, nový sneh spolu počas prevádzky, najsilnejší náraz, hodiny slnka – a dážď hore a šanca na prašan do rána, keď nejaké sú; hodnota za hranicou je podfarbená ako v dlaždiciach. Zvislá čiara je „teraz“, čiary sú pomenované na pravom konci. Ukázaním myšou na hodinu sa vypíšu jej hodnoty.</p>` +
+    `<p><b>Počasie teraz</b> je hodina modelu najbližšia k času čítania: teplota hore a dole, vietor a nárazy hore, obloha so zrážkami pre hornú stanicu (sneženie aj dážď v milimetroch vody za hodinu, slovo hovorí, čo padá; keď hore sneží a dole prší, je to pripísané), viditeľnosť hore a lavínový stupeň. Dlaždica má jantárové pozadie, keď je hodnota za hranicou: teplota hore alebo dole <b>nad nulou</b> (dážď, mokrý a ťažký sneh), nárazy nad ${r.gustFairKmh}${NB}km/h, dážď hore a zlá viditeľnosť – vždy aj so slovom, prečo. Lavínový stupeň je jeden; hore a dole zvlášť je len vtedy, keď správa dáva ich výškam rôzny. Pod ním je tendencia na ďalší deň a oblasť, pre ktorú správa platí.</p>` +
+    `<p><b>Dnes</b> je graf dnešného dňa len na čas, keď idú lanovky${liftHoursText(cfg)}; po záverečnej ukazuje zajtrajšok a nadpis sa zmení na <b>Zajtra</b>. Riadky: teplota hore a dole s hladinou 0${NB}°C; vietor hore – plná čiara je priemerný vietor vo výške stanice, svetlomodrá plocha nad ňou siaha po nárazy; riadok <b>Zrážky</b> – to, čo hore padá, na jednej stupnici v milimetroch vody za hodinu: sneh zelený stĺpec, dážď modrý; čo z toho, určuje teplota hornej stanice, v jednej hodine nikdy oboje. Milimeter zrážok dá asi ${num(cfg.rules.snowCmPerMm, 1)}${NB}cm nového snehu. Riadok je nižší a je tam len vtedy, keď niečo padá, inak je pod grafom jedna veta${w.visibility ? "; a pásik viditeľnosti hore po hodinách podľa toho istého pravidla ako dlaždica „Viditeľnosť hore“ (nižšie) – prázdne políčko je hodina bez údaja, ukázaním na úsek sa vypíše jeho stav" : ""}. Prerušované čiary vo vetre sú hranice ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h z pravidiel hodnotenia dňa tejto stránky (nie predpis strediska): nad ${r.gustFairKmh}${NB}km/h je ${GUST_WORD.fair}, nad ${r.gustBadKmh}${NB}km/h ${GUST_WORD.bad}; čísla sú na osi, význam nad riadkom. Časť nárazov nad ${r.gustFairKmh}${NB}km/h je preto jantárová, nad ${r.gustBadKmh}${NB}km/h oranžová. Nad grafom je súhrn dňa: obloha jedným slovom, teplota hore od najnižšej po najvyššiu, sneh spolu počas prevádzky (v milimetroch vody), najsilnejší náraz, hodiny slnka – a dážď hore a šanca na prašan do rána, keď nejaké sú; hodnota za hranicou je podfarbená ako v dlaždiciach. Zvislá čiara je „teraz“, čiary sú pomenované na pravom konci. Ukázaním myšou na hodinu sa vypíšu jej hodnoty.</p>` +
     `<p><b>Predpoveď</b> sú dni po dni v grafe „Dnes“ – cez deň od zajtrajška, po záverečnej od pozajtrajška – s prepínačom <b>3 dni / 5 dní</b> (otvára sa na 3 dňoch). Riadky sú tie isté ako pri „Dnes“. Každý deň má svoj panel len na čas prevádzky (noci sa nekreslia) a všetky dni v riadku majú spoločnú stupnicu, takže sa dajú porovnať pohľadom. Ako na meteograme je pod každým riadkom časová os: hodiny a pod nimi deň a dátum.</p>` +
-    `<p><b>Hodinové dni a súhrny:</b> po hodinách sú len dni, ktoré celé pokrýva jemný model ICON-D2 (2,2${NB}km). Ten siaha asi 48 hodín dopredu, preto je to v predpovedi obyčajne len zajtrajšok (po záverečnej podľa behu modelu pozajtrajšok); kde presne končí, sa číta z dát. Ďalšie dni sú z hrubšieho modelu ECMWF IFS (9${NB}km) a sú len <b>denným súhrnom</b> – užší, tlmený stĺpec s nápisom „výhľad“ na osi, lebo je to menej presný výhľad: teplota ako zvislý pásik od najnižšej po najvyššiu hodnotu počas prevádzky, zvlášť hore (modrý) a dole (slivkový), s číslami; vietor ako stĺpec najsilnejšieho priemerného vetra so svetlejším nadstavcom po najsilnejší náraz, nad ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h zafarbený rovnako ako pri hodinách; nový sneh a dážď ako jeden stĺpec – jeho výška je priemer za hodinu prevádzky (aby sedel s hodinovou stupnicou riadku), číslo nad ním je súčet za deň. Viditeľnosť pri súhrne nie je. Pod grafom je napísané, ktoré dni sú z ktorého modelu.</p>` +
-    `<p><b>Farby v grafoch:</b> modrá je vždy hore, slivková dole; nový sneh je svetlejší modrý stĺpec, dážď zelenomodrý. Jantárová a oranžová len varujú: nárazy nad hranicou, zhoršená a zlá viditeľnosť, a podfarbené hodnoty v dlaždiciach a v súhrne nad grafom „Dnes“.</p>` +
-    `<p><b>Nočný sneh</b> je to, čo by sa orezaním na čas prevádzky stratilo: nový sneh pri hornej stanici od záverečnej predošlého dňa po otvorenie ďalšieho, podľa modelu toho ďalšieho dňa. Je to značka „v noci +X${NB}cm“ (kde je málo miesta, len „noc +X${NB}cm“ alebo „+X${NB}cm“) nad riadkom snehu: v predpovedi medzi dvoma dňami a na začiatku prvého dňa (dnešná noc), pri „Dnes“ na začiatku dňa, kým noc ešte neprešla. Keď v noci nesneží, značka tam nie je.</p>` +
+    `<p><b>Hodinové dni a súhrny:</b> po hodinách sú len dni, ktoré celé pokrýva jemný model ICON-D2 (2,2${NB}km). Ten siaha asi 48 hodín dopredu, preto je to v predpovedi obyčajne len zajtrajšok (po záverečnej podľa behu modelu pozajtrajšok); kde presne končí, sa číta z dát. Ďalšie dni sú z hrubšieho modelu ECMWF IFS (9${NB}km) a sú len <b>denným súhrnom</b> – užší, tlmený stĺpec s nápisom „výhľad“ na osi, lebo je to menej presný výhľad: teplota ako zvislý pásik od najnižšej po najvyššiu hodnotu počas prevádzky, zvlášť hore (modrý) a dole (slivkový), s číslami; vietor ako stĺpec najsilnejšieho priemerného vetra so svetlejším nadstavcom po najsilnejší náraz, nad ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h zafarbený rovnako ako pri hodinách; sneh a dážď v riadku „Zrážky“ ako stĺpec – jeho výška je priemer za hodinu prevádzky (aby sedel s hodinovou stupnicou riadku), číslo nad ním je súčet za deň v milimetroch; keď deň má sneh aj dážď, sú to dva stĺpce vedľa seba, sneh vľavo. Viditeľnosť pri súhrne nie je. Pod grafom je napísané, ktoré dni sú z ktorého modelu.</p>` +
+    `<p><b>Farby v grafoch:</b> modrá čiara je hore, slivková dole; v riadku „Zrážky“ je sneh zelený stĺpec a dážď modrý, oboje v milimetroch vody. Jantárová a oranžová len varujú: nárazy nad hranicou, zhoršená a zlá viditeľnosť, a podfarbené hodnoty v dlaždiciach a v súhrne nad grafom „Dnes“.</p>` +
+    `<p><b>Nočný sneh</b> je to, čo by sa orezaním na čas prevádzky stratilo: sneh pri hornej stanici od záverečnej predošlého dňa po otvorenie ďalšieho v milimetroch vody, podľa modelu toho ďalšieho dňa. Je to značka „v noci +X${NB}mm“ (kde je málo miesta, len „noc +X${NB}mm“ alebo „+X${NB}mm“) nad riadkom „Zrážky“: v predpovedi medzi dvoma dňami a na začiatku prvého dňa (dnešná noc), pri „Dnes“ na začiatku dňa, kým noc ešte neprešla. Keď v noci nesneží, značka tam nie je.</p>` +
     (w.visibility
-      ? `<p><b>Viditeľnosť hore</b> je odhad z modelov, nie meranie. <b>Zlá</b>, keď je horná stanica v oblaku (model ICON-D2, oblačnosť vo výške stanice aspoň ${w.inCloudPct}${NB}%), keď hore sneží aspoň ${num(w.visibility.heavySnowCmH, 1)}${NB}cm za hodinu alebo keď európsky model IFS dáva v okolí dohľadnosť pod ${num(w.visibility.poorM / 1000)}${NB}km („v okolí hmla“); <b>zhoršená</b> pri slabšom sneženiu alebo pri dohľadnosti do ${num(w.visibility.reducedM / 1000)}${NB}km („v okolí opar“); inak <b>dobrá</b>. IFS počíta jednu hodnotu pre štvorec 9 × 9${NB}km bez ohľadu na výšku stanice, preto má oblak vo výške stanice prednosť. ${num(w.visibility.poorM / 1000)} a ${num(w.visibility.reducedM / 1000)}${NB}km sú meteorologické hranice hmly a dymna. O kontraste nehovorí: pri zamračenej oblohe môže byť svetlo ploché aj pri dobrej viditeľnosti. Proti meraniam sme to neoverili.</p>`
+      ? `<p><b>Viditeľnosť hore</b> je odhad z modelov, nie meranie. <b>Zlá</b>, keď je horná stanica v oblaku (model ICON-D2, oblačnosť vo výške stanice aspoň ${w.inCloudPct}${NB}%), keď hore sneží aspoň ${num(w.visibility.heavySnowCmH / cfg.rules.snowCmPerMm, 1)}${NB}mm zrážok za hodinu alebo keď európsky model IFS dáva v okolí dohľadnosť pod ${num(w.visibility.poorM / 1000)}${NB}km („v okolí hmla“); <b>zhoršená</b> pri slabšom sneženiu alebo pri dohľadnosti do ${num(w.visibility.reducedM / 1000)}${NB}km („v okolí opar“); inak <b>dobrá</b>. IFS počíta jednu hodnotu pre štvorec 9 × 9${NB}km bez ohľadu na výšku stanice, preto má oblak vo výške stanice prednosť. ${num(w.visibility.poorM / 1000)} a ${num(w.visibility.reducedM / 1000)}${NB}km sú meteorologické hranice hmly a dymna. O kontraste nehovorí: pri zamračenej oblohe môže byť svetlo ploché aj pri dobrej viditeľnosti. Proti meraniam sme to neoverili.</p>`
       : "") +
     `<p><b>Čo sa medzi výškami líši:</b> teplota a s ňou to, či padá dážď alebo sneh (do ${num(r.snowMaxTempC)}${NB}°C sneh, nad ňou dážď), vietor a oblak vo výške stanice. Zrážky, nárazy vetra a slnko počíta model pre celé stredisko naraz.</p>` +
     `<p><b>Obloha:</b> „sneží“ alebo „prší“, keď za hodinu spadne aspoň ${num(w.precipMinMm, 1)}${NB}mm; „hmla“, keď model dáva vo výške stanice oblak (oblačnosť aspoň ${w.inCloudPct}${NB}%) – stanica je v ňom a viditeľnosť je zlá; inak jasno, polojasno, oblačno alebo zamračené podľa oblačnosti nad strediskom. Deň nad grafom „Dnes“ sa pomenuje po zrážkach, keď počas prevádzky lanoviek trvajú aspoň ${w.wetHours} hodiny, po hmle od ${w.fogHours} hodín.</p>` +
     `<p><b>Vietor</b> je rýchlosť vetra vo voľnom ovzduší vo výške stanice (z tlakových hladín modelu), pri dni najsilnejší počas prevádzky. Na hrebeni to sedí lepšie než v lese či v závetrí. <b>Nárazy</b> počíta model 10${NB}m nad svojím terénom pre celé stredisko, nie pre hrebeň – preto môže priemerný vietor vo výške stanice vyjsť aj vyšší než nárazy; na vrchole rátajte s tým vyšším z oboch. Vietor a hmlu vo výške sme proti meraniam zatiaľ neoverili.</p>` +
-    `<p><b>Nový sneh</b> nad grafom „Dnes“ je súčet počas prevádzky lanoviek, nočný sneh je zvlášť (vyššie); spolu dávajú sneh od záverečnej do záverečnej. Je to úhrn podľa modelu (zo zrážok, 10${NB}mm vody = ${num(r.snowCmPerMm * 10)}${NB}cm snehu). Model nevie, koľko snehu leží na zjazdovke – tú stredisko zasnežuje a upravuje; na to je „Sneh podľa strediska“.</p>` +
+    `<p><b>Sneh</b> nad grafom „Dnes“ je súčet počas prevádzky lanoviek v milimetroch vody, nočný sneh je zvlášť (vyššie); spolu dávajú sneh od záverečnej do záverečnej. Je to úhrn podľa modelu (10${NB}mm vody je asi ${num(r.snowCmPerMm * 10)}${NB}cm nového snehu). Model nevie, koľko snehu leží na zjazdovke – tú stredisko zasnežuje a upravuje; na to je „Sneh podľa strediska“.</p>` +
     `<p><b>Prašan</b> je aspoň ${p.thresholdCm}${NB}cm nového snehu pri hornej stanici do ${p.windowHour}:00. Percento vychádza z predpovedaného úhrnu a z toho, ako sa predpovede s rovnakým predstihom trafili v minulých zimách na staniciach, kde sa nový sneh meria. <b>POWDER ALERT</b> svieti od ${Math.round(p.alert.minProb * 100)}${NB}% na prvé ${alertDays} dni, <b>POWDER POZOR</b> a <b>POWDER VÝHĽAD</b> ďalej. „Okolo“ je stredná hodnota, „až“ hodnota, pod ktorou ostane deväť z desiatich prípadov; suchý, vlhší alebo mokrý sneh je podľa teploty počas sneženia (do ${num(st.dryC)}${NB}°C, do ${num(st.wetC)}${NB}°C, teplejšie).</p>` +
     avalanche +
     `<p><b>Modely:</b> „Počasie teraz“, „Dnes“ a hodinové dni predpovede sú z nemeckého modelu ICON-D2 s mriežkou 2,2${NB}km, súhrny ďalších dní z európskeho ECMWF IFS s mriežkou 9${NB}km. Čím ďalej, tým je predpoveď menej istá; súhrny berte ako výhľad. Táto stránka je z behov: ${runs}.</p>` +
