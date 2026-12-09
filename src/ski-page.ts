@@ -40,7 +40,7 @@ const STYLES = `
   --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
   /* One colour, one meaning, in every chart (step 13c): blue is the top station, plum the base (apart
      from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), the gusts a
-     see-through blue over the mean wind. In "Zrážky" (step 14e, the owner's choice) new snow is white
+     see-through blue over the mean wind. In "Zrážky" (step 14d, the owner's choice) new snow is white
      with an outline - a neutral, told from rain by the hollow bar as well - and rain a lighter blue. */
   --top: #2a78d6; --base: #934a85; --snow: #ffffff; --snow-edge: #5f6b75; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
   /* Warning only: amber for "watch out", the darker orange for "bad" - gusts over the day rules'
@@ -156,7 +156,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 #sk-w3:focus-visible ~ .sk-grid label[for="sk-w3"], #sk-w5:focus-visible ~ .sk-grid label[for="sk-w5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The charts (step 14): drawn for the room they have; five days on a phone scroll inside the chart, not
-   the page. No head over "Dnes" since step 14f. */
+   the page. No head over "Dnes" since step 14d. */
 .sk-wx { min-width: 0; }
 .sk-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .sk-plot { max-width: 100%; }
@@ -185,11 +185,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-lvl4 { background: #ff0000; color: #fff; }
 .sk-lvl5 { background: #800000; color: #fff; }
 
-.sk-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; font-size: 0.8rem; color: var(--muted); }
-.sk-legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
-.sk-legend i.sk-top { height: 3px; vertical-align: middle; background: var(--top); }
-.sk-legend i.sk-base { height: 3px; vertical-align: middle; background: var(--base); }
-
 details { margin: 10px 0 0; }
 summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-svg { display: block; width: 100%; height: auto; }
@@ -206,6 +201,10 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
 .sk-line.sk-base { stroke: var(--base); }
+/* The top's temperature above 0 °C in "Dnes" (step 14e): the warning colour of the other charts - the
+   stronger one, the pale amber fill would not carry a 2px line. The valley's sentence under that row. */
+.sk-line.sk-warm { stroke: var(--warn-2); }
+.sk-valley { fill: var(--warn-text); font-size: 9px; font-weight: 600; }
 .sk-bar.sk-snow { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 1; }
 .sk-bar.sk-rain { fill: var(--rain); }
 /* Wind (step 13c): the mean wind the main line, the gusts a band over it with a thin top edge. */
