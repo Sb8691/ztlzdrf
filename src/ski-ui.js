@@ -10,7 +10,8 @@
  * Since step 11b the page is one block per resort: the weather "now" at the base, middle and top
  * station, the days ahead with the same three columns, the powder alert, the avalanche level and the
  * hourly chart. Since step 11c it also carries what the resort itself reports: open lifts and pistes
- * and the snow depth of its snow report, each with its source and time. The good / fair / bad shares and the ten-day outlook are no longer drawn (the owner's
+ * and the snow depth of its snow report, each with its source and time; since step 11d the current
+ * image of two webcams where the provider allows embedding. The good / fair / bad shares and the ten-day outlook are no longer drawn (the owner's
  * decision of 9 Dec 2026); the snapshot still carries them for the season log.
  *
  * In the chart colour follows the station: the top station is the first series colour, the base the
@@ -505,8 +506,35 @@ function reportBlock(resort, ops, cfg, nowMs) {
 }
 
 /**
+ * "Webkamery" (step 11d): the current image of the resort's cameras, loaded by the reader's browser
+ * from the provider. The provider's conditions are part of the markup: the image is a link to the
+ * camera's page, it keeps its 16:9 shape (width and height given, never cropped), and the source is
+ * named as a link. A resort without embeddable cameras gets one line pointing at its own webcam page.
+ * Nothing when the images are switched off.
+ */
+function webcamBlock(resort, cfg) {
+  const src = cfg.webcams;
+  if (!src || !src.enabled) return "";
+  const cams = resort.webcams || [];
+  if (cams.length === 0) {
+    return `<h3>Webkamery</h3><p class="sk-src">Obrázky kamier tohto strediska sa na cudzej stránke ukazovať nesmú – <a href="${esc(resort.links.webcam)}" target="_blank" rel="noopener">otvoriť webkamery strediska</a>.</p>`;
+  }
+  const url = (id, width) => src.image.replace("{id}", id).replace("{width}", String(width));
+  const widest = src.widths[src.widths.length - 1];
+  const figure = (cam) =>
+    `<figure class="sk-cam"><a href="${esc(src.page.replace("{id}", cam.id))}" target="_blank" rel="noopener">` +
+    `<img src="${esc(url(cam.id, widest))}" srcset="${src.widths.map((w) => `${esc(url(cam.id, w))} ${w}w`).join(", ")}" sizes="(min-width: 520px) 240px, 92vw" ` +
+    `width="${widest}" height="${Math.round((widest * 9) / 16)}" loading="lazy" decoding="async" alt="Webkamera ${esc(resort.name)}: ${esc(cam.label)}"></a>` +
+    `<figcaption>${esc(cam.label)} · ${num(cam.elevation)}${NB}m</figcaption></figure>`;
+  return (
+    `<h3>Webkamery</h3><div class="sk-cams">${cams.map(figure).join("")}</div>` +
+    `<p class="sk-camsrc">Aktuálny obrázok, kliknutím sa otvorí kamera. Zdroj: <a href="${esc(src.provider.url)}" target="_blank" rel="noopener">${esc(src.provider.name)}</a></p>`
+  );
+}
+
+/**
  * Everything about one resort: the powder headline, "now", the avalanche line, what the resort
- * reports, the days ahead, the hourly chart and the links. `days` is the first lift day from the first horizon (ICON-D2) followed
+ * reports, its webcams, the days ahead, the hourly chart and the links. `days` is the first lift day from the first horizon (ICON-D2) followed
  * by the later days of the second (IFS) - the best model for each day, never two in one row.
  */
 function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, ops, nowMs, near) {
@@ -519,6 +547,7 @@ function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, ops, nowMs
     nowTable(resort, nowEntry, cfg, ava, nowMs) +
     avalancheLine(ava, resort, H.now.dates[0], nowMs, cfg) +
     reportBlock(resort, ops, cfg, nowMs) +
+    webcamBlock(resort, cfg) +
     `<h3>Predpoveď ${days.length > near ? daysSwitch(near, days.length) : ""}</h3>` +
     daysTable(resort, days, cfg, nowMs, near) +
     hourlyChart(resort, shortEntry.hourly, H.short.dates, cfg) +
@@ -554,6 +583,9 @@ function method(cfg) {
     `<p><b>Modely:</b> „Teraz“ a prvý deň sú z nemeckého modelu ICON-D2 s mriežkou 2,2${NB}km, ďalšie dni z európskeho ECMWF IFS s mriežkou 9${NB}km. Čím ďalej, tým je predpoveď menej istá; štvrtý a piaty deň berte ako výhľad.</p>` +
     (cfg.operations && (cfg.operations.lifts.enabled || cfg.operations.snow.enabled)
       ? `<p><b>Stredisko hlási</b> nie je predpoveď, ale to, čo stredisko samo zverejnilo: počet lanoviek a vlekov v prevádzke a otvorených zjazdoviek z jeho interaktívnej mapy (${esc(cfg.operations.lifts.name)}; ráta sa všetko, čo mapa uvádza, aj detské pásy a lyžiarske trasy) a výšku snehu zo snehovej správy (${esc(cfg.operations.snow.name)}). Pri každom je čas, kedy to stredisko naposledy zmenilo – starý dátum pri stredisku, ktoré ešte neotvorilo, znamená, že odvtedy nič nehlásilo. Na ďalšie dni sa prevádzka predpovedať nedá.</p>`
+      : "") +
+    (cfg.webcams && cfg.webcams.enabled
+      ? `<p><b>Webkamery</b> ukazujú posledný obrázok kamery (mení sa každých 5 až 10 minút, čas je v obrázku vľavo hore); načíta sa pri otvorení a pri obnove stránky. Obrázky patria ${esc(cfg.webcams.provider.name)} a strediskám; kliknutím sa otvorí kamera s väčším obrázkom a históriou. Kde prevádzkovateľ vloženie nepovoľuje, je len odkaz.</p>`
       : "") +
     `<p><b>Čo predpoveď nevie:</b> či je stredisko otvorené, koľko snehu je na zjazdovke a či je upravená alebo technicky zasnežená. Na to slúžia hlásenie strediska, snehová správa a webkamera. Chýbajúce údaje sa nikdy nepočítajú ako nula – políčko ostane prázdne.</p>` +
     `</details>`

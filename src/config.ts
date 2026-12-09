@@ -26,6 +26,11 @@
  * winter.intermaps.com (lifts and pistes) and its id in Kärnten Werbung's snow report overview (null
  * for Falkert, which the overview does not list).
  *
+ * `webcams` are the cameras whose current image the page embeds (step 11d, 9 Dec 2026): two per resort
+ * from foto-webcam.eu, one high and one low, with the camera's own height. Ids and heights from the
+ * site's camera list (webcam/include/metadata.php, 9 Dec 2026). A resort without such cameras has an
+ * empty list and keeps only its `links.webcam`.
+ *
  * `mid` is the third height of the weather table (step 11a, 9 Dec 2026): a real station between the
  * two where the lifts have one (the Kaiserburgbahn's middle station; the Kornockbahn's valley station
  * on the pass), else the midpoint of the main lift's line (Falkertlift, Kruckenlift). Positions from
@@ -53,6 +58,10 @@ export const SKI_RESORTS = [
     /** Nockberge Süd */
     avalancheRegion: "AT-02-04-02",
     operations: { intermaps: "bad_kleinkirchheim", kaerntenId: 45 as number | null },
+    webcams: [
+      { id: "kaiserburg", label: "Kaiserburg, horná stanica", elevation: 1910 },
+      { id: "kaiserburg-tal", label: "Thermenschuss, dole v doline", elevation: 1084 },
+    ],
   },
   {
     id: "falkert",
@@ -69,6 +78,10 @@ export const SKI_RESORTS = [
     /** Nockberge Mitte */
     avalancheRegion: "AT-02-04-01",
     operations: { intermaps: "falkert", kaerntenId: null as number | null },
+    webcams: [
+      { id: "falkert-nord", label: "Pohľad zhora na stredisko", elevation: 2145 },
+      { id: "falkert", label: "Heidi Alm, pri vleku", elevation: 2000 },
+    ],
   },
   {
     id: "turracher-hoehe",
@@ -85,6 +98,10 @@ export const SKI_RESORTS = [
     /** Nockberge Mitte (Kornock); the Turrachbahn valley station is in Styria's AT-06-18 */
     avalancheRegion: "AT-02-04-01",
     operations: { intermaps: "turracher_hoehe", kaerntenId: 152 as number | null },
+    webcams: [
+      { id: "turrach-ost", label: "Hirschkogel, pohľad na východ", elevation: 1900 },
+      { id: "turrach-west", label: "Weitentallift, pohľad na jazero", elevation: 1855 },
+    ],
   },
   {
     id: "hochrindl",
@@ -101,6 +118,8 @@ export const SKI_RESORTS = [
     /** Gurktaler Alpen Süd */
     avalancheRegion: "AT-02-05-02",
     operations: { intermaps: "hochrindl", kaerntenId: 318 as number | null },
+    /** Hochrindl's cameras are PanoCloud panoramas with no permission for third-party pages: link only. */
+    webcams: [] as { id: string; label: string; elevation: number }[],
   },
 ];
 
@@ -228,6 +247,23 @@ export const SKI_CONFIG = {
       name: "Kärnten Werbung",
       url: "https://www.kaernten.at/service/wetter/schneeberichte",
     },
+  },
+  /**
+   * Webcam images (step 11d, METODIKA §4.11). foto-webcam.eu allows embedding the current image of a
+   * camera on other pages (each camera's "Webcam-Infos", read 9 Dec 2026 for all six used here) on
+   * three conditions the page keeps: a click on the image opens the camera's page, the image is shown
+   * in its 16:9 shape, neither stretched nor cropped, and the source www.foto-webcam.eu is named
+   * clearly as a clickable link. The images are loaded by the reader's browser straight from the
+   * provider; nothing is copied or stored. `enabled: false` takes them off the page.
+   */
+  webcams: {
+    enabled: true,
+    provider: { name: "www.foto-webcam.eu", url: "https://www.foto-webcam.eu/" },
+    /** `{id}` is the camera's id. */
+    page: "https://www.foto-webcam.eu/webcam/{id}/",
+    /** `{width}` is one of the widths the provider offers; all are 16:9. */
+    image: "https://www.foto-webcam.eu/webcam/{id}/current/{width}.jpg",
+    widths: [400, 720],
   },
   avalanche: {
     /** `${base}/${date}/${date}_${set}_${lang}_CAAMLv6.json` */

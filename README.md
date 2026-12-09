@@ -10,12 +10,13 @@ Definície, dáta, overenie a všetky čísla sú v [METODIKA.md](METODIKA.md).
 
 ## Čo stránka ukazuje
 
-Pri každom stredisku jeden blok (od krokov 11b a 11c, 9. 12. 2026):
+Pri každom stredisku jeden blok (od krokov 11b až 11d, 9. 12. 2026):
 
 | Časť | Model (cez [Open-Meteo](https://open-meteo.com/)) | Čo ukazuje |
 |---|---|---|
 | Teraz | DWD ICON-D2 2,2 km | tabuľka dole / stred / hore (s výškou stanice): teplota, obloha, zrážky za hodinu, nový sneh za 24 h, sneh podľa modelu, vietor, nárazy a lavínový stupeň 1–5 podľa výšky; pod ňou veta z lavínovej správy |
 | Stredisko hlási | intermaps, Kärnten Werbung (nie model) | lanovky a vleky v prevádzke a otvorené zjazdovky (počet z počtu), výška snehu hore a dole zo snehovej správy, posledné sneženie; pri každom zdroj s odkazom a čas, kedy to stredisko naposledy zmenilo |
+| Webkamery | foto-webcam.eu (obrázok, nie model) | aktuálny obrázok dvoch kamier – jednej vysoko, jednej nízko – s výškou kamery; kliknutím sa otvorí kamera. Hochrindl má len odkaz, jeho kamery sa vkladať nesmú |
 | Predpoveď na 3 alebo 5 dní | prvý deň ICON-D2, ďalšie ECMWF IFS 9 km | deň v riadku, dole / stred / hore v stĺpcoch: obloha, teplota od–do, vietor, **nový sneh** do rána, dážď alebo sneh cez deň (od 0,5 mm), pokrývka podľa modelu; pri dni nárazy, slnko a šanca na prašan s **POWDER ALERT** |
 | Hodinový priebeh | IFS | rozbaľovací graf na 5 dní (teplota hore a dole, sneh, nárazy) |
 | Odkazy | – | snehová správa, webkamera a lavínová správa strediska |
@@ -25,8 +26,8 @@ je. Prvý deň predpovede je dnešok, kým lanovky bežia (9:00–16:00), potom 
 5 dní funguje aj bez JavaScriptu. Pruhy dobré / ujde / zlé, „Bez snehu“ a 10-dňový výhľad zo stránky
 odišli (rozhodnutie majiteľa 9. 12. 2026); ich výpočet beží ďalej a ukladá sa do logu sezóny, aby sa dal
 v máji 2027 overiť. Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – to hovorí
-časť „Stredisko hlási“ (len aktuálny stav, na ďalšie dni sa prevádzka predpovedať nedá) a odkazy pri
-každom stredisku. Webkamery (11d) sú ďalší krok.
+časť „Stredisko hlási“ (len aktuálny stav, na ďalšie dni sa prevádzka predpovedať nedá), webkamery a
+odkazy pri každom stredisku.
 
 ## Ako sa počíta
 
@@ -72,11 +73,16 @@ konfigurácie uloženej v snímke.
 | LWD Kärnten, staničné súbory SMET | merania Turracherhöhe a Falkert na kalibráciu | bez zverejnenej licencie, majiteľ požiadal o súhlas 16. 10. 2026 | neuvádza sa |
 | [intermaps](https://www.intermaps.com/) – interaktívne mapy stredísk (`winter.intermaps.com/<stredisko>/data`) | otvorené lanovky a zjazdovky | bez zverejnenej licencie, robots.txt cestu zakazuje; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na mapu) a pätička |
 | [Kärnten Werbung](https://www.kaernten.at/service/wetter/schneeberichte) – prehľad snehových správ | výška snehu hore a dole, posledné sneženie | podmienky webu žiadajú písomný súhlas; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na prehľad) a pätička |
+| [foto-webcam.eu](https://www.foto-webcam.eu/) | aktuálne obrázky webkamier (Bad Kleinkirchheim, Falkert, Turracher Höhe) | vloženie výslovne povolené v „Webcam-Infos“ každej kamery: obrázok je odkaz na kameru, pomer 16:9 bez orezu, zdroj www.foto-webcam.eu ako odkaz | pod obrázkami a v pätičke |
 | OpenStreetMap | súradnice staníc lanoviek | ODbL | – |
 
 Oba zdroje hlásení stredísk sa dajú vypnúť jedným riadkom (`operations.lifts.enabled` /
 `operations.snow.enabled` v `src/config.ts`): časť zmizne zo stránky a prestanú aj požiadavky. Ich
 odpovede sa do gitu neukladajú, v snímke sú len počty a výšky.
+
+Obrázky webkamier si prehliadač čitateľa načíta priamo z foto-webcam.eu (ten pritom vidí jeho IP adresu
+a adresu našej stránky, ako pri každom vloženom obrázku); my ich nekopírujeme ani neukladáme. Vypínač:
+`webcams.enabled` v `src/config.ts`.
 
 Surové súbory LWD nie sú v gite (`~/.cache/ztlzdrf/lwd-ktn/`). Odvodené súhrny z nich (počty búrok,
 skóre podľa staníc) v `data/` sú; majiteľ požiadal LWD o súhlas aj s ich použitím.
@@ -183,7 +189,7 @@ dátumom sú v METODIKA §2.
 | 9 – lavínový stupeň | 16. 10. 2026 | stupeň EAWS regiónu hornej stanice na karte najbližšieho dňa | §4.8 |
 | 10 – review a opravy | 23.–24. 10. 2026 | review kódu, skriptov, dokumentácie a CI; 10a jeden README (TODO.md zlúčené), opravy METODIKA; 10b stránka a log: platná lavínová správa, obnova otvorenej stránky, časové limity, log bez straty riadku; 10c CI: akcie v7, limit 20 min, ručný beh mimo sezóny mimo logu; 10d čísla: BSS brány pokrývky 0,31 namiesto 0,46 (klimatológia z dlhých radov), backtest na úplnom archíve ICON-D2 s orezaným ΔHS, krivky bez zmeny | §2, §4.7, §4.8, §5.1, §5.2, §5.5 |
 
-| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). **11b hotový:** blok na stredisko – tabuľka „Teraz“ (dole / stred / hore) a predpoveď s dňami v riadkoch a prepínačom 3 / 5 dní, POWDER ALERT pri dni a nad tabuľkami, lavínový stupeň podľa výšky; pruhy, „Bez snehu“ a 10-dňový výhľad zo stránky preč (počítajú sa ďalej do logu); mokrá hodina od 0,2 mm. **11c hotový:** časť „Stredisko hlási“ – lanovky a zjazdovky z intermaps (číta ich aj prehliadač pri obnove), výška snehu z prehľadu Kärnten Werbung (len generátor); zdroj a čas zmeny pri každom, vypínač na zdroj, snímka v8. Čaká: 11d webkamery, 11e upratanie | §2, §4.9, §4.10 |
+| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). **11b hotový:** blok na stredisko – tabuľka „Teraz“ (dole / stred / hore) a predpoveď s dňami v riadkoch a prepínačom 3 / 5 dní, POWDER ALERT pri dni a nad tabuľkami, lavínový stupeň podľa výšky; pruhy, „Bez snehu“ a 10-dňový výhľad zo stránky preč (počítajú sa ďalej do logu); mokrá hodina od 0,2 mm. **11c hotový:** časť „Stredisko hlási“ – lanovky a zjazdovky z intermaps (číta ich aj prehliadač pri obnove), výška snehu z prehľadu Kärnten Werbung (len generátor); zdroj a čas zmeny pri každom, vypínač na zdroj, snímka v8. **11d hotový:** časť „Webkamery“ – dva obrázky z foto-webcam.eu pri Bad Kleinkirchheime, Falkerte a Turracher Höhe podľa podmienok poskytovateľa, Hochrindl len odkaz. Čaká: 11e upratanie | §2, §4.9–4.11 |
 
 ## Sezóna 2026/27
 

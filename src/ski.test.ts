@@ -1317,7 +1317,7 @@ test("stránka: blok na stredisko s tabuľkou teraz a tabuľkou dní; žiadne pr
   assert.match(html, /Teraz a prvý deň: DWD ICON-D2 2,2 km · ďalšie dni: ECMWF IFS 9 km/);
   assert.match(html, /Ako čítať tabuľky\?/);
   assert.match(html, /POWDER ALERT<\/b> svieti od 20 % na prvé 2 dni/);
-  const allowed = new Set(["https://open-meteo.com/", "https://data.hub.geosphere.at/", "https://ehyd.gv.at/", cfg.avalanche.provider.url, cfg.avalanche.site.url, cfg.operations.lifts.home, cfg.operations.snow.url, ...cfg.resorts.flatMap((r) => [r.links.snowReport, r.links.webcam, `#sk-r-${r.id}`, `https://winter.intermaps.com/${r.operations.intermaps}`])]);
+  const allowed = new Set(["https://open-meteo.com/", "https://data.hub.geosphere.at/", "https://ehyd.gv.at/", cfg.avalanche.provider.url, cfg.avalanche.site.url, cfg.operations.lifts.home, cfg.operations.snow.url, cfg.webcams.provider.url, ...cfg.resorts.flatMap((r) => [r.links.snowReport, r.links.webcam, `#sk-r-${r.id}`, `https://winter.intermaps.com/${r.operations.intermaps}`, ...r.webcams.map((c) => `https://www.foto-webcam.eu/webcam/${c.id}/`)])]);
   const markup = page.replace(/<script type="module">[\s\S]*?<\/script>/, "");
   const hrefs = [...markup.matchAll(/<(?:a|link) [^>]*?href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
   for (const href of hrefs) assert.ok(allowed.has(href), `neočakávaný odkaz ${href}`);
@@ -1633,4 +1633,56 @@ test("otvorená stránka: obnova načíta lanovky znova z prehliadača, snehovú
   assert.match(report(3), /<b>1<\/b> z 8/);
   // Turracher Höhe had no report and now has one.
   assert.match(report(2), /<b>1<\/b> z 2/);
+});
+
+// ---------------------------------------------------------------------------
+// Webcams (step 11d)
+// ---------------------------------------------------------------------------
+
+test("stránka, webkamery: dva obrázky na stredisko podľa podmienok poskytovateľa – odkaz na kameru, pomer 16:9, zdroj ako odkaz; inak len odkaz", () => {
+  const render = clientRender();
+  const snap = snapshotFor();
+  const html = render.renderSki(snap, at(10));
+  const cams = (index: number, from = html) => resortHtml(from, index).split("<h3>Webkamery</h3>")[1].split("<h3>Predpoveď")[0];
+  // After what the resort reports, before the forecast.
+  assert.ok(resortHtml(html, 0).indexOf("<h3>Webkamery</h3>") > resortHtml(html, 0).indexOf("<h3>Stredisko hlási</h3>"));
+  const figures = [...html.matchAll(/<figure class="sk-cam">(.*?)<\/figure>/g)].map((m) => m[1]);
+  assert.equal(figures.length, cfg.resorts.reduce((n, r) => n + r.webcams.length, 0));
+  assert.equal(figures.length, 6);
+  for (const r of cfg.resorts) {
+    assert.ok(r.webcams.length === 0 || r.webcams.length === 2, r.name);
+    for (const c of r.webcams) {
+      const page = `https://www.foto-webcam.eu/webcam/${c.id}/`;
+      const fig = figures.find((f) => f.includes(`href="${page}"`));
+      assert.ok(fig, c.id);
+      // The whole image is the link to the camera's own page - the provider's first condition.
+      assert.match(fig, new RegExp(`^<a href="${page}" target="_blank" rel="noopener"><img [^>]*></a><figcaption>`));
+      assert.ok(fig.includes(`src="${page}current/720.jpg"`), c.id);
+      assert.ok(fig.includes(`srcset="${page}current/400.jpg 400w, ${page}current/720.jpg 720w"`), c.id);
+      // 16:9 by its own numbers, so the browser neither stretches nor crops it.
+      assert.match(fig, / width="720" height="405" /);
+      assert.ok(fig.includes(`alt="Webkamera ${r.name}: ${c.label}"`), c.id);
+      assert.ok(fig.includes(`<figcaption>${c.label} · ${String(c.elevation)}${NBSP}m</figcaption>`), c.id);
+      assert.match(c.id, /^[a-z0-9-]+$/);
+    }
+  }
+  // The source is named as a readable, clickable link under every set of images.
+  const credit = `Zdroj: <a href="https://www.foto-webcam.eu/" target="_blank" rel="noopener">www.foto-webcam.eu</a></p>`;
+  assert.equal(html.split(credit).length - 1, cfg.resorts.filter((r) => r.webcams.length > 0).length);
+  assert.ok(cams(0).includes(credit));
+  // Nothing in the page's styles may crop or reshape the image.
+  const page = renderSkiPage(snap);
+  const css = page.split("<style>")[1].split("</style>")[0];
+  assert.match(css, /\.sk-cam img \{[^}]*width: 100%; height: auto; aspect-ratio: 16 \/ 9;/);
+  assert.doesNotMatch(css, /object-fit|object-position/);
+  assert.match(page, /<p>Obrázky webkamier: <a href="https:\/\/www\.foto-webcam\.eu\/"[^>]*>www\.foto-webcam\.eu<\/a>\.<\/p>/);
+  // Hochrindl's cameras may not be embedded: one line with the resort's own webcam page, no image.
+  const hochrindl = cams(3);
+  assert.doesNotMatch(hochrindl, /<img|<figure|foto-webcam/);
+  assert.ok(hochrindl.includes(`<a href="${HOCHRINDL.links.webcam}" target="_blank" rel="noopener">otvoriť webkamery strediska</a>`));
+  // Switched off: no block, no image, no credit - the links at the bottom of each resort stay.
+  const offCfg = { ...cfg, webcams: { ...cfg.webcams, enabled: false } };
+  const off = renderSkiPage({ ...snap, config: offCfg }).replace(/<script[\s\S]*?<\/script>/g, "");
+  assert.doesNotMatch(off, /<h3>Webkamery<\/h3>|<img|foto-webcam|Obrázky webkamier/);
+  assert.equal([...off.matchAll(/>Webkamera<\/a>/g)].length, R);
 });

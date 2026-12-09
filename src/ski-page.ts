@@ -135,6 +135,13 @@ html { scroll-behavior: smooth; }
 .sk-rep td { font-variant-numeric: tabular-nums; }
 .sk-rep td small { display: block; font-size: 0.78rem; color: var(--muted); }
 .sk-src { margin: 4px 0 0; font-size: 0.78rem; color: var(--muted); }
+.sk-cams { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 6px 0 0; }
+.sk-cam { margin: 0; min-width: 0; }
+.sk-cam a { display: block; }
+.sk-cam img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--band); }
+.sk-cam figcaption { margin: 3px 0 0; font-size: 0.8rem; color: var(--muted); }
+.sk-camsrc { margin: 6px 0 0; font-size: 0.84rem; color: var(--muted); }
+@media (min-width: 520px) { .sk-cams { grid-template-columns: 1fr 1fr; } }
 /* EAWS danger-scale colours; the number is always in the badge, never colour alone. */
 .sk-lvl { display: inline-block; min-width: 1.5em; padding: 0 5px; border-radius: 4px; text-align: center; font-weight: 700; line-height: 1.35; color: #1d2125; }
 .sk-lvl1 { background: #ccff66; }
@@ -184,6 +191,7 @@ interface SnapshotLike {
   config: {
     resorts: { name: string }[];
     avalanche?: { provider: { name: string; url: string }; site: { name: string; url: string }; licence: string };
+    webcams?: { enabled: boolean; provider: { name: string; url: string } };
     operations?: { lifts: { enabled: boolean; name: string; home: string }; snow: { enabled: boolean; name: string; url: string } };
   };
 }
@@ -208,6 +216,8 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
       ].filter(Boolean)
     : [];
   const operationsCredit = opsParts.length ? `\n  <p>Hlásenia stredísk: ${opsParts.join("; ")}. Údaje patria strediskám a týmto zdrojom.</p>` : "";
+  const cams = snapshot.config.webcams;
+  const webcamCredit = cams && cams.enabled ? `\n  <p>Obrázky webkamier: ${link(cams.provider.url, cams.provider.name)}.</p>` : "";
   // Escaping "<" keeps any string value from ending the JSON block early.
   const json = JSON.stringify(snapshot).replace(/</g, "\\u003c");
 
@@ -232,7 +242,7 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <footer>
   <p>Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke. Pred cestou pozrite snehovú správu a webkameru.</p>
   <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2 a ECMWF IFS).</p>
-  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}${operationsCredit}
+  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}${operationsCredit}${webcamCredit}
 </footer>
 </div>
 <script type="application/json" id="sk-snapshot">${json}</script>

@@ -34,6 +34,7 @@ sú po anglicky, tento dokument po slovensky. Dátumy sú absolútne.
 | Dátum | Rozhodnutie / predpoklad | Kto |
 |---|---|---|
 | 9. 12. 2026 | Krok 11 (nové rozhranie): pri každom stredisku počasie dole / v strede / hore (teplota, obloha, zrážky, výška snehu, vietor, lavínový stupeň) teraz a na 3 a 5 dní, k tomu predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera. Rozhodnutia: z doterajšieho obsahu ostáva na stránke len POWDER ALERT (pruhy dobré / ujde / zlé a 10-dňový výhľad zo stránky preč, výpočet a log bežia ďalej); predpoveď ako tabuľka s dňami v riadkoch; webkamery ako obrázky, kde to prevádzkovateľ povoľuje (foto-webcam.eu), inak odkaz; zdroj prevádzky stredísk zatiaľ nerozhodnutý (Bergfex sa automaticky čítať nedá, §4.9) | majiteľ |
+| 9. 12. 2026 | Krok 11d (webkamery): obrázky tam, kde to prevádzkovateľ povoľuje (rozhodnutie majiteľa z 9. 12.) – dve kamery foto-webcam.eu na stredisko, jedna vysoko a jedna nízko: Bad Kleinkirchheim `kaiserburg` a `kaiserburg-tal`, Falkert `falkert-nord` a `falkert`, Turracher Höhe `turrach-ost` a `turrach-west`; Hochrindl (PanoCloud) a Kornock (feratel) vloženie nepovoľujú, ostáva odkaz na webkamery strediska; na úzkej obrazovke sú obrázky pod sebou v plnej šírke, na širšej vedľa seba; výber kamier a popisy sú voľba zobrazenia | majiteľ (obrázky áno), Fable (výber kamier) |
 | 9. 12. 2026 | Krok 11c (hlásenia stredísk): majiteľ vybral intermaps (lanovky a zjazdovky) a prehľad snehových správ Kärnten Werbung (výška snehu) so zdrojom uvedeným na stránke; žiadosti o súhlas obom pošle majiteľ. Bergfex sa nepoužije (ochrana proti robotom sa neobchádza). Rátajú sa všetky položky mapy (aj vleky, pásy a lyžiarske trasy), stav „neznámy“ nie je „zatvorené“; hlásenie sa ukazuje vždy s časom poslednej zmeny a neskrýva sa podľa veku, lebo čas je čas zmeny, nie potvrdenia; prehliadač číta len intermaps (CORS), snehovú správu len generátor; kilometre zjazdoviek sa neukazujú (dĺžky v mape chýbajú); značka „v prevádzke / mimo prevádzky“ z prehľadu sa nepreberá (význam neoverený) | majiteľ (zdroj), Fable (zobrazenie) |
 | 9. 12. 2026 | Krok 11b (rozhranie): blok na stredisko – „Teraz“ (riadky veličiny, stĺpce dole / stred / hore) a predpoveď s dňami v riadkoch, prepínač 3 / 5 dní bez JavaScriptu; prvý deň z ICON-D2, ďalšie z IFS; POWDER ALERT ostáva (značka pri dni a veta nad tabuľkami), šanca pod prahom značky len číslom od 5 %; pruhy, „Bez snehu“ a 10-dňový výhľad sa nekreslia, výpočet a log bežia ďalej; mokrá hodina zdvihnutá z 0,1 na 0,2 mm (dve hodiny po 0,1 mm nazývali deň „prší“) a zrážky cez deň sa v bunke píšu od 0,5 mm – obe sú voľby zobrazenia, nie koeficienty modelu, log ich neobsahuje; lavínový riadok nezávisí od toho, či prišlo počasie pre danú výšku; hodinový graf ostal (rozbaľovací), majiteľ rozhodne, či ho chce | Fable (rozloženie vybral majiteľ 9. 12.) |
 | 9. 12. 2026 | Krok 11a (dáta): tretia, stredná stanica strediska (skutočná medzistanica, inak stred trate hlavného vleku); horizont `short` 5 dní (IFS, zákon prašanu platí do 131 h); vietor a „v oblaku“ vo výške stanice z tlakových hladín (ICON-D2 vlastné, IFS z produktu 0,25°) – neoverený odhad; prahy oblohy (mokrá hodina od 0,1 mm, v oblaku od 80 %, deň po zrážkach od 2 mokrých hodín, po oblaku od 4) a hranica lesa 1 900 m sú voľby zobrazenia; výška snehu po staniciach z ICON-D2, v IFS kotvená ako pokrývka (§4.7); „teraz“ je hodina modelu, nie meranie (živá stanica pri strediskách nie je); snímka v7; stránka sa v tomto kroku nemení okrem piatich dní v tabuľke | Fable (plán schválený odpoveďami majiteľa 9. 12.) |
@@ -883,6 +884,35 @@ so zdrojom, odkazom a časom poslednej zmeny.
   ostáva, vypnutý zdroj sa zahodí; generátor pri zlyhaní nič nehodí a vypnutý zdroj nevolá; stránka
   (riadky, zdroj, „bez hlásenia“ namiesto nuly, pätička, vypnuté zdroje); obnova v prehliadači.
 
+### 4.11 Webkamery (krok 11d, 9. 12. 2026)
+
+Majiteľ chce pri stredisku webkameru; rozhodol, že obrázok sa vloží tam, kde to prevádzkovateľ povoľuje,
+a inde ostane odkaz.
+
+- **Zdroj: foto-webcam.eu.** Každá kamera má v „Webcam-Infos“ rovnaké podmienky (prečítané 9. 12. 2026
+  pre všetkých šesť použitých kamier, `webcam/include/wcinfos.php?wc=<id>`): odkaz na kameru je povolený;
+  živé vloženie obrázka je povolené, keď klik na obrázok otvorí stránku kamery
+  `https://www.foto-webcam.eu/webcam/<id>/`; obrázok `…/current/<šírka>.jpg` má pomer 16:9 a musí sa tak aj
+  ukázať – naťahovať a orezávať je zakázané; zdroj `www.foto-webcam.eu` musí byť zreteľne čitateľný a na
+  webe ako klikateľný odkaz. Stránka to plní značkami: obrázok je celý odkazom na kameru, má `width="720"
+  height="405"` a v štýloch len `width: 100 %; height: auto` (žiadny `object-fit`), pod každou dvojicou je
+  veta „Zdroj: www.foto-webcam.eu“ s odkazom a zdroj je aj v pätičke. Testy tieto tri podmienky strážia.
+- **Kamery** (zoznam `webcam/include/metadata.php`, výšky odtiaľ): Bad Kleinkirchheim `kaiserburg`
+  (1 910 m, pohľad na hornú stanicu Kaiserburg) a `kaiserburg-tal` (1 084 m, Thermenschuss v doline);
+  Falkert `falkert-nord` (2 145 m, pohľad zhora na celé stredisko) a `falkert` (2 000 m, Heidi Alm pri
+  vleku); Turracher Höhe `turrach-ost` (1 900 m, Hirschkogel) a `turrach-west` (1 855 m, Weitentallift,
+  pohľad na jazero). Vybrané tak, aby jedna bola vysoko a jedna nízko a bolo vidno zjazdovku. Ďalšie kamery
+  toho istého poskytovateľa (Bad Kleinkirchheim ich má vyše desať, Falkert `heidi-chalets`) nájde čitateľ
+  po kliknutí.
+- **Bez obrázka:** Hochrindl má panorámy PanoCloud bez povolenia pre cudzie stránky a Kornock na Turracher
+  Höhe kameru feratel, ktorá žiada súhlas; pri Hochrindli je preto jedna veta s odkazom na webkamery
+  strediska, obrázok sa odinakiaľ neberie.
+- **Ako sa načíta.** Obrázok si berie prehliadač čitateľa priamo od poskytovateľa (`loading="lazy"`, šírka
+  400 alebo 720 px podľa obrazovky); generátor ani snímka sa obrázkov nedotýkajú. Poskytovateľ obrázok mení
+  každých 5 až 10 minút a dovoľuje ho držať v pamäti 5 minút; stránka ho načíta pri otvorení a pri každom
+  prekreslení po obnove dát. Čas snímky a teplota pri kamere sú vpísané v obrázku.
+- **Vypínač:** `webcams.enabled` v `src/config.ts`; zoznam kamier je pri stredisku (`webcams`).
+
 ## 5. Výsledky podľa predstihu
 
 ### 5.1 Krok 2 – backtest a baseline (4. 10. 2026)
@@ -1167,6 +1197,10 @@ proti klimatológii stanice, pevný prah „model ≥ 30 cm“ takmer nič. IFS 
 - Počasie v troch výškach (§4.9): vietor a oblak vo výške stanice z tlakových hladín a prahy oblohy sú
   neoverené; zrážky sú jedna hodnota na bunku; IFS dáva staniciam do 100 m od výšky svojej bunky rovnakú
   teplotu; modelová výška snehu nie je sneh na zjazdovke; „teraz“ je model, nie meranie.
+
+- Webkamery (§4.11) ukazujú posledný obrázok poskytovateľa, nie živý prenos; pri výpadku kamery ostane
+  starý obrázok alebo prázdne miesto a stránka to nevie rozlíšiť (čas je len v obrázku); Hochrindl obrázok
+  nemá.
 
 - Hlásenia stredísk (§4.10) sú prevzaté údaje bez zverejnenej licencie a bez záruky: ukazujú stav, ako ho
   stredisko naposledy zapísalo, nie stav v tejto chvíli; počet položiek sa môže líšiť od čísla, ktoré
