@@ -75,6 +75,11 @@ function clockLabel(ms, nowMs, timeZone) {
   return `${Number(p.day)}.${NB}${Number(p.month)}. ${time}`;
 }
 
+/** "Najbližšie 3 dni" / "Najbližších 5 dní" - Slovak counts five and more in the genitive. */
+function nextDays(n) {
+  return n === 1 ? "Najbližší deň" : n < 5 ? `Najbližšie ${n} dni` : `Najbližších ${n} dní`;
+}
+
 function range(min, max, unit) {
   const a = num(min);
   const b = num(max);
@@ -497,9 +502,9 @@ function renderSki(snapshot, nowMs) {
     `<p class="sk-note">Pruh a percento sú pravdepodobnosť, že deň bude dobrý, ujde alebo zlý; pod názvom strediska je, čo ho môže pokaziť. „Bez snehu“: model nevidí hore pokrývku aspoň ${cfg.cover.coverCm}${NB}cm.${ava ? "" : " Lavínová správa pre tento deň nie je k dispozícii."}</p>` +
     LEGEND +
     `<div class="sk-cards">${cfg.resorts.map((r, i) => nowCard(r, now[i].days[0], cfg, ava, nowMs)).join("")}</div></section>` +
-    `<section class="sk-section"><h2>Najbližšie ${H.short.dates.length} dni</h2><p class="sk-src">${esc(source(H.short))}</p>` +
+    `<section class="sk-section"><h2>${esc(nextDays(H.short.dates.length))}</h2><p class="sk-src">${esc(source(H.short))}</p>` +
     `<p class="sk-note">Pod pruhom: teplota pri hornej stanici počas prevádzky, šanca na prašan, nový sneh za 3 dni a silnejší vietor.</p>` +
-    dayTable(H.short.dates, short, cfg, shortCell, `Pravdepodobnosti, že deň bude dobrý, ujde alebo zlý, na najbližšie ${H.short.dates.length} dni`) +
+    dayTable(H.short.dates, short, cfg, shortCell, `Pravdepodobnosti, že deň bude dobrý, ujde alebo zlý: ${nextDays(H.short.dates.length).toLowerCase()}`) +
     cfg.resorts.map((r, i) => hourlyChart(r, short[i].hourly, H.short.dates, cfg)).join("") +
     `</section>` +
     `<section class="sk-section"><h2>Výhľad na ${H.long.dates.length} dní</h2><p class="sk-src">${esc(source(H.long))}</p>` +
@@ -579,7 +584,17 @@ async function refresh() {
       } catch {
         meta = null; // The run stamp is a nicety; never fail a refresh over it.
       }
-      responses[key] = { data, meta };
+      // Pressure levels from another model (step 11a) are an extra too.
+      let levels = null;
+      const levUrl = levelsUrl(cfg, key, first);
+      if (levUrl) {
+        try {
+          levels = await getJson(levUrl);
+        } catch {
+          levels = null;
+        }
+      }
+      responses[key] = { data, meta, levels };
     }
     // The bulletin is an extra: a missing file is a normal state, and a failure never fails the refresh.
     let avalanche = null;

@@ -33,6 +33,8 @@ sú po anglicky, tento dokument po slovensky. Dátumy sú absolútne.
 
 | Dátum | Rozhodnutie / predpoklad | Kto |
 |---|---|---|
+| 9. 12. 2026 | Krok 11 (nové rozhranie): pri každom stredisku počasie dole / v strede / hore (teplota, obloha, zrážky, výška snehu, vietor, lavínový stupeň) teraz a na 3 a 5 dní, k tomu predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera. Rozhodnutia: z doterajšieho obsahu ostáva na stránke len POWDER ALERT (pruhy dobré / ujde / zlé a 10-dňový výhľad zo stránky preč, výpočet a log bežia ďalej); predpoveď ako tabuľka s dňami v riadkoch; webkamery ako obrázky, kde to prevádzkovateľ povoľuje (foto-webcam.eu), inak odkaz; zdroj prevádzky stredísk zatiaľ nerozhodnutý (Bergfex sa automaticky čítať nedá, §4.9) | majiteľ |
+| 9. 12. 2026 | Krok 11a (dáta): tretia, stredná stanica strediska (skutočná medzistanica, inak stred trate hlavného vleku); horizont `short` 5 dní (IFS, zákon prašanu platí do 131 h); vietor a „v oblaku“ vo výške stanice z tlakových hladín (ICON-D2 vlastné, IFS z produktu 0,25°) – neoverený odhad; prahy oblohy (mokrá hodina od 0,1 mm, v oblaku od 80 %, deň po zrážkach od 2 mokrých hodín, po oblaku od 4) a hranica lesa 1 900 m sú voľby zobrazenia; výška snehu po staniciach z ICON-D2, v IFS kotvená ako pokrývka (§4.7); „teraz“ je hodina modelu, nie meranie (živá stanica pri strediskách nie je); snímka v7; stránka sa v tomto kroku nemení okrem piatich dní v tabuľke | Fable (plán schválený odpoveďami majiteľa 9. 12.) |
 | 24. 10. 2026 | Krok 10d (čísla): BSS brány pokrývky sa počíta proti klimatológii radu a mesiaca z jeho dlhého záznamu od 1998/99 bez testovanej sezóny (krátke rady z dlhého ručného radu na tom istom mieste alebo blízkej stanice, ako pri modeli prašanu), CI so 60-dňovými blokmi, sezóna s menej ako 30 dňami dvojíc vypadne → ICON-D2 0,31 (0,17–0,43) namiesto 0,46, IFS fakticky 1 zima a aj v rámci vzorky −0,50; hodnotenie po staniciach zo spoločnej krivky. Backtest prepočítaný na úplnom archíve ICON-D2 a so záporným ΔHS orezaným na 0 ako v modeli: ICON-D2 pri 0 h 0,27 namiesto 0,36, MAE a bias všetkých riadkov nižšie, údajné nadhodnotenie IFS +1,0 cm/deň v 1 400–1 900 m bol artefakt. Krivky na stránke a koeficienty sa nemenia; text stránky „15 staníc“. Rok 1998/99, 60 dní a 30 dní sú voľby | majiteľ (áno 23. 10.), Claude |
 | 23. 10. 2026 | Krok 10c (CI): `actions/checkout` a `actions/setup-node` v7 (Node 24 natívne), limit behu 20 min; čerstvé načítanie mimo mesiacov cronu (november až apríl, `LOG_MONTHS` v `src/ski.ts`, test drží zhodu s `ski.yml`) zapíše riadok logu do dočasného priečinka systému namiesto `data/prospective/`, aby ručný beh v októbri neprimiešal riadok do sezóny; `SKI_LOG_DIR` platí vždy. Skúšobný beh cez `gh workflow run` | majiteľ (áno 23. 10.), Claude |
 | 23. 10. 2026 | Krok 10b (stránka a log): včerajšia lavínová správa len kým platí, prepadnutá sa nekreslí; otvorená stránka kontroluje každú minútu a pri návrate na kartu, či sú dáta staršie ako 60 min, či sa zmenil najbližší lyžiarsky deň alebo skončila platnosť lavínovej správy (generátor to isté s 20 min); po polnoci prekreslí relatívne časy; sťahovanie v prehliadači má limit 45 s a po neúspešnej obnove čaká 10 min; generátor opakuje chybové odpovede Open-Meteo pod HTTP 200 a pri 429 čaká aspoň 60 s; nečitateľná odpoveď pre stanice zahodí len stanice horizontu (`stationsError`), nie riadok logu; podiely ansámblu so súčtom 100 ako pri deterministických dňoch; testy zhody pre pokrývku a `snowTemp`. Prahy 45 s, 10 min a 60 s sú voľby, nie merania | majiteľ (áno 23. 10.), Claude |
@@ -763,6 +765,67 @@ Plán schválený s odporúčaným zobrazením (stupeň + výška + denný chod 
   službou. Zdroj je tretia strana (Euregio) – pri zmene adresy alebo sady regiónov stačí `avalanche` v
   `src/config.ts`.
 
+### 4.9 Počasie v troch výškach (krok 11a, 9. 12. 2026)
+
+Majiteľ chce pri každom stredisku počasie dole, v strede a hore – teraz a na 3 a 5 dní – a predpokladaný
+nový sneh. Krok 11a pridáva dáta do snímky; stránka ich začne kresliť v kroku 11b.
+
+- **Tri stanice:** dolná a horná ako doteraz, k nim `mid` v `src/config.ts`: Bad Kleinkirchheim
+  medzistanica Kaiserburgbahn 1 363 m, Turracher Höhe dolná stanica Kornockbahn v sedle 1 785 m, Falkert a
+  Hochrindl stred trate hlavného vleku (1 969 m, 1 607 m; medzistanicu nemajú). Polohy z línií lanoviek v
+  OpenStreetMap, výšky z údajov strediska alebo z modelu terénu Copernicus 90 m. V požiadavke idú stredné
+  stanice až za všetkými pármi (index 2R + r), aby páry, z ktorých sa počíta všetko kalibrované, ostali na
+  mieste; ansámbel ich nesťahuje.
+- **Čo sa medzi výškami naozaj líši:** teplota (Open-Meteo ju prepočíta na výšku), teda dážď alebo sneh z
+  tých istých zrážok bunky, a modelová výška snehu, keď stanice padnú do rôznych buniek. Zrážky, nárazy,
+  slnko a celková oblačnosť sú hodnoty bunky.
+- **Vietor a oblak vo výške stanice** sa berú z tlakových hladín: rýchlosť vetra a oblačnosť hladiny pod
+  stanicou a nad ňou, lineárne podľa geopotenciálnej výšky (`atHeight`); mimo rozsahu hladín najbližšia.
+  Overené naživo 9. 12. 2026: ICON-D2 má na Open-Meteo 900, 850, 800 a 700 hPa (750 nie) do 48 h; `ecmwf_ifs`
+  (9 km) nemá žiadne hladiny; `ecmwf_ifs025` má 925, 850 a 700 hPa (800 nie); ICON-EU má všetky do 120 h.
+  Horizont `short` preto posiela druhú požiadavku na `ecmwf_ifs025` (`levelsUrl`) – ten istý model, hrubšia
+  mriežka. Keď zlyhá, vietor je 10 m vietor bunky (`windFrom: "surface"`) a nič iné sa nestratí.
+  **Neoverené:** vietor voľnej atmosféry nie je vietor pri stanici v závetrí a hladina pod terénom modelu je
+  extrapolácia; medzi 850 a 700 hPa (1 500 a 3 000 m) sa pri IFS interpoluje cez celú výšku stredísk.
+- **Obloha** jedným slovom (`skyOf`): mokrá hodina (od 0,1 mm) je sneh alebo dážď podľa teploty stanice
+  (do +1 °C sneh, pravidlo stránky); inak „v oblaku“, keď oblačnosť vo výške stanice dosiahne 80 %; inak
+  jasno / polojasno / oblačno / zamračené podľa celkovej oblačnosti bunky (do 20 / 60 / 90 %). Deň (hodiny
+  prevádzky) sa volá po zrážkach od dvoch mokrých hodín, po oblaku od štyroch hodín v ňom, inak po priemernej
+  oblačnosti. Všetky prahy sú voľby zobrazenia v `SKI_CONFIG.weather`, nie overené hodnoty. Viditeľnosť v
+  metroch má na Open-Meteo len IFS (ICON-D2 nie), preto sa nepoužíva.
+- **Nový sneh** pre každú stanicu: to isté okno ako prašan (9:00 predošlého dňa až 9:00) a to isté pravidlo,
+  surový úhrn modelu (`newSnowCm`); k tomu sneh počas prevádzky (`snowDayCm`). Kalibrovaná pravdepodobnosť
+  prašanu ostáva len pre hornú stanicu (§4.1).
+- **Výška snehu** po staniciach: z ICON-D2 priamo, v IFS úroveň ICON-D2 z prvého dňa plus zmena IFS – rovnaký
+  neoverený predpoklad ako pri pokrývke (§4.7). Je to prírodný sneh bunky modelu, nie sneh na zjazdovke
+  (9. 12. 2026 model 9–23 cm, snehová správa Bad Kleinkirchheim 40 / 80 cm).
+- **„Teraz“** je hodina modelu ICON-D2, nie meranie: najbližšie živé stanice GeoSphere sú 7–14 km od
+  stredísk v údoliach (Arriach, Flattnitz, Kanzelhöhe). Snímka nesie hodinové čiary od hodiny načítania na
+  12 h dopredu (`current`), aby stránka ukázala hodinu najbližšiu k času čítania.
+- **Lavíny podľa výšky** (`avalancheAt`): stupeň pásma správy, v ktorom stanica leží („nad 1 800 m“ od
+  1 800 m vrátane); „hranica lesa“ sa berie ako 1 900 m (`weather.treelineM`, odhad pre Nockberge). Na 3 a
+  5 dní lavínová predpoveď neexistuje – správa je na jeden deň s tendenciou na ďalší.
+- **Zvláštnosť Open-Meteo pri IFS (overené 9. 12. 2026):** `elevation=` teplotu prepočíta gradientom
+  0,65 °C / 100 m len vtedy, keď sa žiadaná výška líši od výšky bunky modelu o viac ako 100 m; v pásme
+  ±100 m vráti hodnotu bunky bez úpravy (Hochrindl: bunka 1 519 m, 1 420–1 610 m dáva tú istú teplotu,
+  1 620 m o 0,7 °C nižšiu). Dolná a stredná stanica Hochrindlu tak majú z IFS rovnakú teplotu. ICON-D2 toto
+  pásmo nemá. Kalibrácie (§4) vznikli s tým istým správaním, nič sa na nich nemení; pri prefite to treba vedieť.
+- **Zdroje prevádzky stredísk (rešerš 9. 12. 2026, zatiaľ nepoužité):** otvorené lanovky a zjazdovky dáva
+  pre všetky štyri strediská JSON `winter.intermaps.com/<stredisko>/data` (CORS `*`; robots.txt cestu
+  zakazuje, licencia nezverejnená); výšku snehu má prehľad kaernten.at (HTML; podmienky žiadajú písomný
+  súhlas) a schneehoehen.de (podmienky prevzatie zakazujú); Bergfex a skiresort.info odpovedajú automatom
+  chybou 403 (ochrana proti robotom). Webkamery: foto-webcam.eu vloženie obrázka výslovne povoľuje (odkaz
+  na kameru, pomer 16:9, uvedený zdroj) pre Bad Kleinkirchheim, Falkert a Turracher Höhe; Hochrindl
+  (PanoCloud) a Kornock (feratel) len so súhlasom.
+- **Snímka v7:** deterministické dni nesú `levels: { base, mid, top }`, každá `{ tempMin, tempMax, windKmh,
+  windFrom, precipMm, rainMm, snowDayCm, newSnowCm, depthCm, sky, skyHours }`; strediská prvého horizontu
+  `current: { timesMs, gustKmh, levels: { base, mid, top: { tempC, precipMm, windKmh, sky, snow24Cm,
+  depthCm } } }`; horizonty `levelsFrom`. Chýbajúca hodina dáva `null`, nie nulu. Log predpovedí nesie pri
+  `short` päť dní namiesto troch (D+3 a D+4 pribudli), inak sa nemení.
+- **Testy:** poradie bodov a obe požiadavky; interpolácia medzi hladinami a jej okraje; prahy oblohy; tri
+  stanice s tou istou zrážkou (dážď dole, sneh hore); názov dňa; bez hladín a s medzerou; druhá odpoveď
+  IFS vrátane pokazenej; hodinové čiary „teraz“; lavíny podľa výšky na skutočných správach.
+
 ## 5. Výsledky podľa predstihu
 
 ### 5.1 Krok 2 – backtest a baseline (4. 10. 2026)
@@ -1043,6 +1106,10 @@ proti klimatológii stanice, pevný prah „model ≥ 30 cm“ takmer nič. IFS 
 - Pokrývka (§4.7): krivka je len z ICON-D2 a z predstihu 0; úroveň pre ďalšie dni je dnešná, zmena z iného
   modelu je neoverený predpoklad; nad 1 700 m model podhodnocuje (Villacher Alpe), čo brána rieši len
   pravdepodobnosťou. Sezónne termíny stredísk sú z jednej zimy.
+
+- Počasie v troch výškach (§4.9): vietor a oblak vo výške stanice z tlakových hladín a prahy oblohy sú
+  neoverené; zrážky sú jedna hodnota na bunku; IFS dáva staniciam do 100 m od výšky svojej bunky rovnakú
+  teplotu; modelová výška snehu nie je sneh na zjazdovke; „teraz“ je model, nie meranie.
 
 - Lavínový stupeň (§4.8) je prevzatý údaj na jeden deň pre mikroregión hornej stanice, nie predpoveď stránky;
   o zjazdovkách nehovorí, mimo sezóny lavínovej služby (2025/26: 28. 11. – 1. 5.) chýba a medzi 16:00 a 17:00

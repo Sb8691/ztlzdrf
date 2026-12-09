@@ -13,6 +13,8 @@ import { fetchAvalanche, LOG_MONTHS, logDirFor, readSnapshot } from "./ski.js";
 import {
   HOUR_MS,
   addDays,
+  atHeight,
+  avalancheAt,
   avalancheCurrent,
   avalancheDates,
   avalancheUrl,
@@ -23,6 +25,7 @@ import {
   horizonDates,
   horizonUrl,
   judgeDay,
+  levelsUrl,
   localDateOf,
   localMidnightMs,
   localTimeMs,
@@ -39,6 +42,8 @@ import {
   requestDates,
   requestPoints,
   resolveRun,
+  SKI_SNAPSHOT_VERSION,
+  skyOf,
   snapshotStale,
   summarizeEnsemble,
 } from "./ski-core.js";
@@ -50,8 +55,10 @@ import {
  */
 
 type Cfg = typeof SKI_CONFIG;
-type Hour = { temp: number | null; precip: number | null; gust: number | null; sun: number | null; cloud?: number | null; rh?: number | null; depth?: number | null };
-/** Fills one point's hour: point index (2r = top, 2r+1 = base), member index, stamp. */
+/** One pressure level of an hour: wind (km/h), cloud cover (%), height (m). */
+type Level = { wind: number | null; cloud: number | null; height: number | null };
+type Hour = { temp: number | null; precip: number | null; gust: number | null; sun: number | null; cloud?: number | null; rh?: number | null; depth?: number | null; wind?: number | null; sky?: number | null; levels?: Record<number, Level> };
+/** Fills one point's hour: point index (2r = top, 2r+1 = base, 2R + r = middle), member index, stamp. */
 type Fill = (point: number, member: number, ms: number) => Partial<Hour>;
 
 const cfg: Cfg = SKI_CONFIG;
@@ -82,6 +89,11 @@ function response(from: string, to: string, fill: Fill = () => ({}), members = 1
       if (hours.some((h) => h.cloud !== undefined)) { hourly[`cloud_cover_low${s}`] = hours.map((h) => h.cloud ?? null); hourly[`relative_humidity_2m${s}`] = hours.map((h) => h.rh ?? null); }
       // Snow depth (m) only when a test asks for it; a response without it carries no cover.
       if (hours.some((h) => h.depth !== undefined)) hourly[`snow_depth${s}`] = hours.map((h) => h.depth ?? null);
+      // The weather table's columns (step 11a) only when a test asks for them: 10 m wind, total cloud
+      // cover (`sky`) and pressure levels.
+      if (hours.some((h) => h.wind !== undefined)) hourly[`wind_speed_10m${s}`] = hours.map((h) => h.wind ?? null);
+      if (hours.some((h) => h.sky !== undefined)) hourly[`cloud_cover${s}`] = hours.map((h) => h.sky ?? null);
+      if (m === 0) Object.assign(hourly, levelColumnsOf(hours));
     }
     return {
       latitude: 46.9,
@@ -91,6 +103,29 @@ function response(from: string, to: string, fill: Fill = () => ({}), members = 1
       hourly,
     };
   });
+}
+
+/** The pressure-level columns of a list of hours, for every level any hour names. */
+function levelColumnsOf(hours: Partial<Hour>[]): Record<string, (number | null)[]> {
+  const out: Record<string, (number | null)[]> = {};
+  for (const hPa of new Set(hours.flatMap((h) => Object.keys(h.levels ?? {}).map(Number)))) {
+    out[`wind_speed_${hPa}hPa`] = hours.map((h) => h.levels?.[hPa]?.wind ?? null);
+    out[`cloud_cover_${hPa}hPa`] = hours.map((h) => h.levels?.[hPa]?.cloud ?? null);
+    out[`geopotential_height_${hPa}hPa`] = hours.map((h) => h.levels?.[hPa]?.height ?? null);
+  }
+  return out;
+}
+
+/** A pressure-level response (the answer to levelsUrl): the same time axis, level columns only. */
+function levelsResponse(from: string, to: string, fill: (point: number, ms: number) => Record<number, Level>, points = 3 * cfg.resorts.length) {
+  const times: number[] = [];
+  for (let t = localMidnightMs(from, tz); t < localMidnightMs(addDays(to, 1), tz); t += HOUR_MS) times.push(t);
+  return Array.from({ length: points }, (_, p) => ({
+    latitude: 47,
+    longitude: 13.75,
+    hourly_units: { time: "unixtime", wind_speed_850hPa: "km/h", cloud_cover_850hPa: "%", geopotential_height_850hPa: "m" },
+    hourly: { time: times.map((t) => t / 1000), ...levelColumnsOf(times.map((t) => ({ levels: fill(p, t) }))) },
+  }));
 }
 
 /** Judge resort 0 on DAY from a response built with `fill`. */
@@ -109,26 +144,43 @@ test("prvý lyžiarsky deň je dnes, kým lanovky bežia, potom zajtra", () => {
   assert.equal(firstSkiDate(at(cfg.liftCloseHour, DAY), cfg), addDays(DAY, 1));
   assert.equal(firstSkiDate(at(0, DAY), cfg), DAY);
   assert.deepEqual(horizonDates(cfg, "now", DAY), [DAY]);
-  assert.equal(horizonDates(cfg, "short", DAY).length, 3);
+  assert.equal(horizonDates(cfg, "short", DAY).length, 5);
   assert.equal(horizonDates(cfg, "long", DAY).length, 10);
 });
 
-test("každé stredisko má dva body, vrchol pred dolnou stanicou, v jednej požiadavke", () => {
-  const pts = requestPoints(cfg);
-  assert.equal(pts.length, 2 * cfg.resorts.length);
+test("každé stredisko má dva body, vrchol pred dolnou stanicou; stredné stanice až za pármi a len mimo ansámblu", () => {
+  const R = cfg.resorts.length;
+  const pts = requestPoints(cfg, "short");
+  assert.equal(pts.length, 3 * R);
+  assert.deepEqual(requestPoints(cfg, "now"), pts);
+  assert.deepEqual(requestPoints(cfg, "long"), pts.slice(0, 2 * R));
   cfg.resorts.forEach((r, i) => {
     assert.equal(pts[2 * i].resortId, r.id);
     assert.equal(pts[2 * i].role, "top");
     assert.equal(pts[2 * i + 1].role, "base");
+    assert.equal(pts[2 * R + i].resortId, r.id);
+    assert.equal(pts[2 * R + i].role, "mid");
     assert.ok(r.top.elevation > r.base.elevation, `${r.name}: vrchol musí byť vyššie ako dolná stanica`);
+    assert.ok(r.mid.elevation > r.base.elevation && r.mid.elevation < r.top.elevation, `${r.name}: stredná stanica musí byť medzi dolnou a hornou`);
   });
   const url = new URL(horizonUrl(cfg, "short", DAY));
   assert.equal(url.searchParams.get("elevation"), pts.map((p) => p.elevation).join(","));
   assert.equal(url.searchParams.get("latitude")!.split(",").length, pts.length);
   assert.equal(url.searchParams.get("models"), cfg.horizons.short.model);
   assert.equal(url.searchParams.get("timeformat"), "unixtime");
-  // Every horizon asks for snow depth (step 8); the deterministic ones also for low cloud and humidity (step 6).
-  assert.equal(url.searchParams.get("hourly"), "temperature_2m,precipitation,wind_gusts_10m,sunshine_duration,snow_depth,cloud_cover_low,relative_humidity_2m");
+  // Every horizon asks for snow depth (step 8); the deterministic ones also for low cloud and humidity
+  // (step 6) and, for the weather table, total cloud and 10 m wind (step 11a). ICON-D2 carries its own
+  // pressure levels; the 9 km IFS asks its 0.25° product for them in a second request.
+  const det = "temperature_2m,precipitation,wind_gusts_10m,sunshine_duration,snow_depth,cloud_cover_low,relative_humidity_2m";
+  assert.equal(url.searchParams.get("hourly"), `${det},cloud_cover,wind_speed_10m`);
+  const levels = (hPa: number[]) => hPa.flatMap((l) => [`wind_speed_${l}hPa`, `cloud_cover_${l}hPa`, `geopotential_height_${l}hPa`]).join(",");
+  assert.equal(new URL(horizonUrl(cfg, "now", DAY)).searchParams.get("hourly"), `${det},cloud_cover,wind_speed_10m,${levels([900, 850, 800, 700])}`);
+  assert.equal(levelsUrl(cfg, "now", DAY), null);
+  assert.equal(levelsUrl(cfg, "long", DAY), null);
+  const lev = new URL(levelsUrl(cfg, "short", DAY)!);
+  assert.equal(lev.searchParams.get("models"), "ecmwf_ifs025");
+  assert.equal(lev.searchParams.get("hourly"), levels([925, 850, 700]));
+  for (const k of ["latitude", "longitude", "start_date", "end_date", "timezone", "timeformat"]) assert.equal(lev.searchParams.get(k), url.searchParams.get(k), k);
   assert.equal(new URL(horizonUrl(cfg, "long", DAY)).searchParams.get("hourly"), "temperature_2m,precipitation,wind_gusts_10m,sunshine_duration,snow_depth");
   assert.match(horizonUrl(cfg, "long", DAY), /^https:\/\/ensemble-api\.open-meteo\.com\/v1\/ensemble\?/);
   assert.match(metaUrl(cfg, "long"), /^https:\/\/ensemble-api\.open-meteo\.com\/data\/ecmwf_ifs025_ensemble\//);
@@ -138,7 +190,7 @@ test("každé stredisko má dva body, vrchol pred dolnou stanicou, v jednej pož
 test("deterministické horizonty siahajú 72 h pred otvorenie, ansámbel nie; všetky o deň za koniec", () => {
   // One day past the last shown day: end_date stops at 23:00, the closing midnight stamp is the next day's.
   assert.deepEqual(requestDates(cfg, "now", DAY), { startDate: addDays(DAY, -3), endDate: addDays(DAY, 1) });
-  assert.deepEqual(requestDates(cfg, "short", DAY), { startDate: addDays(DAY, -3), endDate: addDays(DAY, 3) });
+  assert.deepEqual(requestDates(cfg, "short", DAY), { startDate: addDays(DAY, -3), endDate: addDays(DAY, 5) });
   assert.deepEqual(requestDates(cfg, "long", DAY), { startDate: DAY, endDate: addDays(DAY, 10) });
 });
 
@@ -297,7 +349,7 @@ test("snímka sa poskladá zo všetkých troch horizontov a sedí s konfiguráci
   assert.equal(nowDay.status, "good");
   assert.equal(nowDay.freshSnowCm, 0);
   const shortHourly = (snap.horizons.short.resorts[0] as { hourly: { timesMs: number[] } }).hourly;
-  assert.equal(shortHourly.timesMs.length, 72);
+  assert.equal(shortHourly.timesMs.length, 24 * cfg.horizons.short.days);
   assert.equal(localDateOf(shortHourly.timesMs[0] - HOUR_MS, tz), DAY);
   const longDays = snap.horizons.long.resorts[0].days as { goodPct: number; snowCm: object | null }[];
   assert.equal(longDays[0].goodPct, 100);
@@ -403,15 +455,16 @@ test("POWDER_SNEH: stupeň podľa poradia dňa, značka ALERT od prahu p* = 1 / 
     assert.equal(d.alert, d.probability >= cfg.powder.alert.minProb, `${mm} mm`);
   }
   assert.equal(shortDay((p, _m, t) => (p === TOP && t === w.endMs ? { precip: 40 } : {}), meta).powderSnow!.alert, true);
-  // The third day of the short horizon is POZOR.
+  // The third and fourth day of the short horizon are POZOR, the fifth VÝHĽAD.
   const snap = snapshotFor();
   const stages = (snap.horizons.short.resorts[0].days as { powderSnow: { stage: string } }[]).map((d) => d.powderSnow.stage);
-  assert.deepEqual(stages, ["alert", "alert", "pozor"]);
+  assert.deepEqual(stages, ["alert", "alert", "pozor", "pozor", "vyhlad"]);
 });
 
-test("snímka v6: powderSnow na deterministických dňoch, ansámbel bez zákona, konfigurácia sedí s fitom", () => {
+test("snímka: powderSnow na deterministických dňoch, ansámbel bez zákona, konfigurácia sedí s fitom", () => {
   const snap = snapshotFor();
-  assert.equal(snap.version, 6);
+  assert.equal(snap.version, 7);
+  assert.equal(SKI_SNAPSHOT_VERSION, 7);
   assert.equal(snap.horizons.short.powderLaw, "ecmwf_ifs");
   assert.equal(snap.horizons.now.powderLaw, "icon_d2");
   assert.equal(snap.horizons.long.powderLaw, null);
@@ -743,15 +796,15 @@ test("lavíny: stupne regiónu hornej stanice s výškou, denným chodom a tende
   assert.throws(() => parseAvalanche({ foo: 1 }, cfg, "2027-01-15"), /bez zoznamu/);
 });
 
-test("lavíny: snímka v6 nesie správu alebo null; staršia snímka sa odmietne", () => {
+test("lavíny: snímka nesie správu alebo null; staršia snímka sa odmietne", () => {
   assert.equal(snapshotFor().avalanche, null);
   const feb = parseAvalanche(bulletin("2026-02-10"), cfg, "2026-02-10");
   const snap = snapshotFor(() => ({}), undefined, "2026-02-10", {}, feb);
-  assert.equal(snap.version, 6);
+  assert.equal(snap.version, SKI_SNAPSHOT_VERSION);
   assert.deepEqual(snap.avalanche, feb);
   const dir = mkdtempSync(join(tmpdir(), "ztlzdrf-ski-"));
   const path = join(dir, "ski.json");
-  writeFileSync(path, JSON.stringify({ ...snap, version: 5 }));
+  writeFileSync(path, JSON.stringify({ ...snap, version: SKI_SNAPSHOT_VERSION - 1 }));
   assert.equal(readSnapshot(path), null);
 });
 
@@ -1080,4 +1133,222 @@ test("log predpovedí: v mesiacoch cronu do data/prospective/, mimo nich do doč
   const workflow = readFileSync(join(REPO_ROOT, ".github", "workflows", "ski.yml"), "utf8");
   const cronMonths = workflow.match(/cron: "\d+ [\d,]+ \* ([\d,]+) \*"/)![1].split(",").map(Number);
   assert.deepEqual([...cronMonths].sort((a, b) => a - b), [...LOG_MONTHS].sort((a, b) => a - b));
+});
+
+// ---------------------------------------------------------------------------
+// The weather at three heights (step 11a)
+// ---------------------------------------------------------------------------
+
+const R = cfg.resorts.length;
+/** Resort 0's middle station: the middle stations follow all the top/base pairs. */
+const MID = 2 * R;
+type LevelDayT = { tempMin: number | null; tempMax: number | null; windKmh: number | null; windFrom: string | null; precipMm: number | null; rainMm: number | null; snowDayCm: number | null; newSnowCm: number | null; depthCm: number | null; sky: string | null; skyHours: Record<string, number> | null };
+type Levels = { base: LevelDayT | null; mid: LevelDayT | null; top: LevelDayT | null };
+type Current = { timesMs: number[]; gustKmh: (number | null)[]; levels: Record<"base" | "mid" | "top", { tempC: (number | null)[]; precipMm: (number | null)[]; windKmh: (number | null)[]; sky: (string | null)[]; snow24Cm: (number | null)[]; depthCm: (number | null)[] } | null> };
+
+/** A snapshot from responses that carry all three stations of every resort. */
+function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fetchedAtMs?: number; points?: number } = {}) {
+  const range = (key: HorizonKey) => requestDates(cfg, key, DAY);
+  const data = (key: HorizonKey, fill: Fill | undefined) => response(range(key).startDate, range(key).endDate, fill ?? (() => ({})), 1, opts.points ?? 3 * R);
+  return buildSkiSnapshot(
+    {
+      now: { data: data("now", opts.now), meta: null },
+      short: { data: data("short", opts.short), meta: null, levels: opts.levels ?? null },
+      long: { data: response(range("long").startDate, range("long").endDate, () => ({}), cfg.horizons.long.expectedMembers), meta: null },
+    },
+    cfg,
+    opts.fetchedAtMs ?? at(10),
+    null
+  );
+}
+const levelsOf = (snap: ReturnType<typeof weatherSnapshot>, key: "now" | "short", dayIndex = 0, resort = 0) => (snap.horizons[key].resorts[resort].days[dayIndex] as { levels: Levels }).levels;
+
+/** Bad Kleinkirchheim (resort 0): top 2043 m cold, middle 1363 m just below freezing, base 1017 m mild. */
+const tempOf = (p: number) => (p === TOP ? -6 : p === MID ? -1 : p === BASE ? 3 : -5);
+/** ICON-D2's four levels over every point: calm and clear low down, windy and in cloud from 2000 m. */
+const D2_LEVELS: Record<number, Level> = {
+  900: { height: 1000, wind: 10, cloud: 0 },
+  850: { height: 1500, wind: 20, cloud: 40 },
+  800: { height: 2000, wind: 30, cloud: 100 },
+  700: { height: 3000, wind: 60, cloud: 100 },
+};
+/** Three wet lift hours (1 mm each at 11:00-13:00) and 2 mm in the night before, in the POWDER_SNEH window. */
+const wetDay: Fill = (p, _m, t) => ({
+  temp: tempOf(p),
+  precip: t === at(3) ? 2 : t >= at(11) && t <= at(13) ? 1 : 0,
+  wind: 8,
+  sky: 50,
+  levels: D2_LEVELS,
+  depth: p === TOP ? 0.5 : p === MID ? 0.2 : p === BASE ? 0.05 : 0.3,
+});
+
+test("hodnota vo výške stanice: lineárne medzi hladinami, mimo nich najbližšia, hladina bez hodnoty sa preskočí", () => {
+  const levels = [
+    { hPa: 900, wind: [10], cloud: [0], height: [1000] },
+    { hPa: 850, wind: [20], cloud: [100], height: [1500] },
+    { hPa: 700, wind: [50], cloud: [null], height: [3000] },
+  ];
+  assert.equal(atHeight(levels, "wind", 0, 1250), 15);
+  assert.equal(atHeight(levels, "wind", 0, 1500), 20);
+  assert.equal(atHeight(levels, "wind", 0, 2250), 35);
+  assert.equal(atHeight(levels, "wind", 0, 800), 10);
+  assert.equal(atHeight(levels, "wind", 0, 3500), 50);
+  // 700 hPa has no cloud value: above 1500 m the nearest level that has one stands in.
+  assert.equal(atHeight(levels, "cloud", 0, 2000), 100);
+  assert.equal(atHeight(levels, "cloud", 0, 1100), 20);
+  assert.equal(atHeight([], "wind", 0, 1000), null);
+  assert.equal(atHeight([{ hPa: 850, wind: [null], cloud: [null], height: [1500] }], "wind", 0, 1000), null);
+  // A level without its own height cannot be placed.
+  assert.equal(atHeight([{ hPa: 850, wind: [20], cloud: [50], height: [null] }], "wind", 0, 1000), null);
+});
+
+test("obloha hodiny: mokrá hodina je sneh alebo dážď podľa teploty stanice, potom oblak vo výške stanice, potom celková oblačnosť", () => {
+  const sky = (o: object) => skyOf({ tempC: -2, precipMm: 0, levelCloudPct: 0, cloudPct: 0, ...o }, cfg);
+  assert.equal(sky({ precipMm: 0.1 }), "snow");
+  assert.equal(sky({ precipMm: 0.1, tempC: 1 }), "snow");
+  assert.equal(sky({ precipMm: 0.1, tempC: 1.1 }), "rain");
+  // Below the wet threshold the hour is dry; a station in cloud is "fog" whatever the sky above.
+  assert.equal(sky({ precipMm: 0.09, levelCloudPct: 80, cloudPct: 100 }), "fog");
+  assert.equal(sky({ levelCloudPct: 79, cloudPct: 100 }), "overcast");
+  assert.deepEqual([0, 20, 21, 60, 61, 90, 91].map((c) => sky({ cloudPct: c })), ["clear", "clear", "partly", "partly", "cloudy", "cloudy", "overcast"]);
+  // Without pressure levels the sky still has a name; without anything it has none.
+  assert.equal(sky({ levelCloudPct: null, cloudPct: 50 }), "partly");
+  assert.equal(sky({ levelCloudPct: 90, cloudPct: null }), "fog");
+  assert.equal(sky({ cloudPct: null }), null);
+  assert.equal(sky({ precipMm: null }), null);
+  assert.equal(sky({ tempC: null }), null);
+});
+
+test("tri výšky: teplota, dážď alebo sneh, vietor a oblak z hladín pre každú stanicu zvlášť", () => {
+  const l = levelsOf(weatherSnapshot({ now: wetDay }), "now");
+  const top = l.top!, mid = l.mid!, base = l.base!;
+  assert.deepEqual([base.tempMin, mid.tempMin, top.tempMax], [3, -1, -6]);
+  // The same 3 mm of the cell: rain at the base, snow at the middle and the top station.
+  assert.deepEqual([base.precipMm, mid.precipMm, top.precipMm], [3, 3, 3]);
+  assert.deepEqual([base.rainMm, mid.rainMm, top.rainMm], [3, 0, 0]);
+  assert.deepEqual([base.snowDayCm, mid.snowDayCm, top.snowDayCm], [0, 2.1, 2.1]);
+  assert.deepEqual([base.sky, mid.sky, top.sky], ["rain", "snow", "snow"]);
+  // New snow to the morning: the night's 2 mm, where it was cold enough.
+  assert.deepEqual([base.newSnowCm, mid.newSnowCm, top.newSnowCm], [0, 1.4, 1.4]);
+  // Wind between the levels around each station (1017, 1363 and 2043 m), not the cell's 10 m wind.
+  assert.deepEqual([base.windKmh, mid.windKmh, top.windKmh], [10, 17, 31]);
+  assert.deepEqual([base.windFrom, mid.windFrom, top.windFrom], ["level", "level", "level"]);
+  // The top is in cloud in its four dry hours, the stations below are not.
+  assert.deepEqual(top.skyHours, { fog: 4, snow: 3 });
+  assert.deepEqual(mid.skyHours, { partly: 4, snow: 3 });
+  assert.deepEqual(base.skyHours, { partly: 4, rain: 3 });
+  // ICON-D2's own snow depth at each station at 09:00.
+  assert.deepEqual([base.depthCm, mid.depthCm, top.depthCm], [5, 20, 50]);
+});
+
+test("tri výšky: deň sa volá po zrážkach od dvoch mokrých hodín, po oblaku od štyroch hodín v ňom, inak po oblačnosti", () => {
+  const day = (wet: number, cloudAtTop: number, sky = 50) =>
+    levelsOf(weatherSnapshot({ now: (p, _m, t) => ({ temp: tempOf(p), precip: t > at(10) && t <= at(10 + wet) ? 1 : 0, sky, levels: { ...D2_LEVELS, 800: { height: 2000, wind: 30, cloud: t <= at(13) ? cloudAtTop : 0 }, 700: { height: 3000, wind: 60, cloud: t <= at(13) ? cloudAtTop : 0 } } }) }), "now").top!;
+  assert.equal(day(1, 0).sky, "partly");
+  assert.equal(day(2, 0).sky, "snow");
+  // In cloud at 10:00-13:00 (four lift hours); one of them wet leaves three.
+  assert.equal(day(0, 100).sky, "fog");
+  assert.equal(day(1, 100).sky, "partly");
+  assert.equal(day(0, 79, 95).sky, "overcast");
+  assert.equal(day(0, 0, 10).sky, "clear");
+});
+
+test("tri výšky: bez hladín vietor z 10 m a žiadny oblak; chýbajúca hodina necháva hodnotu prázdnu, nie nulovú", () => {
+  const noLevels = levelsOf(weatherSnapshot({ now: (p) => ({ temp: tempOf(p), wind: 8, sky: 100 }) }), "now").top!;
+  assert.equal(noLevels.windKmh, 8);
+  assert.equal(noLevels.windFrom, "surface");
+  assert.equal(noLevels.sky, "overcast");
+  // Nothing asked for at all (the verification stations' request): no wind, no sky, but the temperature stays.
+  const bare = levelsOf(weatherSnapshot({ now: (p) => ({ temp: tempOf(p) }) }), "now").top!;
+  assert.deepEqual([bare.windKmh, bare.windFrom, bare.sky, bare.skyHours, bare.depthCm], [null, null, null, null, null]);
+  assert.equal(bare.tempMin, -6);
+  const gap = levelsOf(weatherSnapshot({ now: (p, _m, t) => ({ ...wetDay(p, 0, t), ...(t === at(12) ? { temp: null } : {}), ...(t === at(14) ? { precip: null } : {}) }) }), "now").top!;
+  assert.deepEqual([gap.tempMin, gap.tempMax, gap.precipMm, gap.rainMm, gap.snowDayCm, gap.sky], [null, null, null, null, null, null]);
+  assert.equal(gap.windKmh, 31);
+  assert.equal(gap.newSnowCm, 1.4);
+  // Responses with only the pairs (the ensemble's shape) leave the middle station out.
+  const pairs = levelsOf(weatherSnapshot({ now: wetDay, points: 2 * R }), "now");
+  assert.equal(pairs.mid, null);
+  assert.equal(pairs.top!.windKmh, 31);
+});
+
+test("tri výšky: IFS berie hladiny z druhej odpovede a výšku snehu od úrovne ICON-D2; pokazená odpoveď stojí len hladiny", () => {
+  const range = requestDates(cfg, "short", DAY);
+  const ifsLevels = (): Record<number, Level> => ({ 925: { height: 800, wind: 5, cloud: 0 }, 850: { height: 1500, wind: 20, cloud: 40 }, 700: { height: 3000, wind: 60, cloud: 100 } });
+  // IFS's own depth is 30 cm everywhere on the first morning and 40 cm on every later one.
+  const short: Fill = (p, _m, t) => ({ temp: tempOf(p), wind: 8, sky: 50, depth: t <= at(9) ? 0.3 : 0.4 });
+  const snap = weatherSnapshot({ now: wetDay, short, levels: levelsResponse(range.startDate, range.endDate, ifsLevels) });
+  assert.equal(snap.horizons.now.levelsFrom, "icon_d2");
+  assert.equal(snap.horizons.short.levelsFrom, "ecmwf_ifs025");
+  assert.equal(snap.horizons.long.levelsFrom, null);
+  const d0 = levelsOf(snap, "short", 0), d1 = levelsOf(snap, "short", 1);
+  // 2043 m between 850 hPa (1500 m, 20 km/h) and 700 hPa (3000 m, 60 km/h); cloud there 62 % - not in cloud.
+  assert.deepEqual([d0.top!.windKmh, d0.top!.windFrom, d0.top!.sky], [34, "level", "partly"]);
+  assert.equal(d0.base!.windKmh, 10);
+  // ICON-D2's level on the first day (50 / 20 / 5 cm) plus IFS's own change (+10 cm from the second day).
+  assert.deepEqual([d0.base!.depthCm, d0.mid!.depthCm, d0.top!.depthCm], [5, 20, 50]);
+  assert.deepEqual([d1.base!.depthCm, d1.mid!.depthCm, d1.top!.depthCm], [15, 30, 60]);
+  assert.equal(snap.horizons.short.dates.length, 5);
+  assert.equal(levelsOf(snap, "short", 4).top!.depthCm, 60);
+  // No answer, an error body or an answer with the wrong number of points: 10 m wind, nothing else lost.
+  for (const levels of [null, { error: true, reason: "x" }, levelsResponse(range.startDate, range.endDate, ifsLevels, 2 * R)]) {
+    const s = weatherSnapshot({ now: wetDay, short, levels });
+    assert.equal(s.horizons.short.levelsFrom, null);
+    assert.deepEqual([levelsOf(s, "short").top!.windKmh, levelsOf(s, "short").top!.windFrom], [8, "surface"]);
+    assert.equal(levelsOf(s, "short", 1).top!.depthCm, 60);
+  }
+  // Without ICON-D2's depth there is no level to add a change to.
+  const noAnchor = weatherSnapshot({ short });
+  assert.equal(levelsOf(noAnchor, "short").top!.depthCm, null);
+  // A unit other than the verified one is a changed API, in either response.
+  const bad = levelsResponse(range.startDate, range.endDate, ifsLevels);
+  bad[0].hourly_units.wind_speed_850hPa = "m/s";
+  assert.equal(weatherSnapshot({ short, levels: bad }).horizons.short.levelsFrom, null);
+});
+
+test("teraz: hodinové čiary od hodiny načítania pre tri stanice, sneh za 24 h dozadu; len v prvom horizonte", () => {
+  const snap = weatherSnapshot({ now: wetDay, fetchedAtMs: at(10) + 20 * 60_000 });
+  const cur = (snap.horizons.now.resorts[0] as unknown as { current: Current }).current;
+  assert.equal(cur.timesMs[0], at(10));
+  assert.equal(cur.timesMs.length, cfg.weather.currentHours + 1);
+  assert.equal(cur.timesMs[cur.timesMs.length - 1], at(10) + cfg.weather.currentHours * HOUR_MS);
+  const top = cur.levels.top!, base = cur.levels.base!;
+  assert.deepEqual(top.tempC.slice(0, 2), [-6, -6]);
+  assert.deepEqual(top.sky.slice(0, 5), ["fog", "snow", "snow", "snow", "fog"]);
+  assert.deepEqual(base.sky.slice(0, 5), ["partly", "rain", "rain", "rain", "partly"]);
+  assert.deepEqual(top.precipMm.slice(0, 3), [0, 1, 1]);
+  assert.deepEqual(top.windKmh.slice(0, 2), [31, 31]);
+  // The night's 1.4 cm, then 0.7 cm with every wet hour; none of it is snow at the base.
+  assert.deepEqual(top.snow24Cm.slice(0, 5), [1.4, 2.1, 2.8, 3.5, 3.5]);
+  assert.deepEqual(base.snow24Cm.slice(0, 5), [0, 0, 0, 0, 0]);
+  assert.deepEqual([base.depthCm[0], cur.levels.mid!.depthCm[0], top.depthCm[0]], [5, 20, 50]);
+  assert.equal(cur.gustKmh[0], 10);
+  assert.equal((snap.horizons.short.resorts[0] as { current?: unknown }).current, undefined);
+  // After the lifts close the first day is tomorrow, but "now" is still this evening.
+  const evening = weatherSnapshot({ now: wetDay, fetchedAtMs: at(18) });
+  assert.equal(evening.firstDate, addDays(DAY, 1));
+  assert.equal((evening.horizons.now.resorts[0] as unknown as { current: Current }).current.timesMs[0], at(18));
+});
+
+test("lavíny podľa výšky: stupeň pásma, v ktorom stanica leží; hranica lesa z konfigurácie; denný chod", () => {
+  const entry = (date: string, resort: string) => parseAvalanche(bulletin(date), cfg, date).resorts[resort];
+  const res = (id: string) => cfg.resorts.find((r) => r.id === id)!;
+  // 10 Feb 2026, Nockberge: 1 below 1800 m, 3 from 1800 m up.
+  const bkk = res("bad-kleinkirchheim"), feb = entry("2026-02-10", "bad-kleinkirchheim");
+  assert.deepEqual([bkk.base, bkk.mid, bkk.top].map((s) => avalancheAt(feb, s.elevation, cfg)!.level), [1, 1, 3]);
+  assert.equal(avalancheAt(feb, 1799, cfg)!.level, 1);
+  assert.equal(avalancheAt(feb, 1800, cfg)!.level, 3);
+  assert.deepEqual(avalancheAt(feb, 2043, cfg), { level: 3, earlier: null, later: null });
+  // Hochrindl's lifts end below the 1900 m from which its region had level 2 that day.
+  const hr = res("hochrindl");
+  assert.deepEqual([hr.base, hr.mid, hr.top].map((s) => avalancheAt(entry("2026-02-10", "hochrindl"), s.elevation, cfg)!.level), [1, 1, 1]);
+  // 25 Jan 2026: 1 in the morning, in the afternoon 2 above the treeline (taken as cfg.weather.treelineM).
+  const jan = entry("2026-01-25", "turracher-hoehe"), th = res("turracher-hoehe");
+  assert.deepEqual(avalancheAt(jan, th.top.elevation, cfg), { level: 2, earlier: 1, later: 2 });
+  assert.deepEqual(avalancheAt(jan, th.base.elevation, cfg), { level: 1, earlier: 1, later: 1 });
+  assert.equal(avalancheAt(jan, cfg.weather.treelineM - 1, cfg)!.level, 1);
+  assert.equal(avalancheAt(jan, cfg.weather.treelineM, cfg)!.level, 2);
+  // A region the bulletin does not name, or names without a level, has none at any height.
+  assert.equal(avalancheAt(entry("2025-11-29", "hochrindl"), 1800, cfg), null);
+  assert.equal(avalancheAt({ ratings: [] } as unknown as typeof feb, 1800, cfg), null);
 });

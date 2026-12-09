@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { SKI_CONFIG, type SkiConfig } from "./config.js";
 import { fetchJson } from "./fetch-json.js";
 import { appendForecastLog, buildForecastLog, fetchStationResponses, type Responses, type StationResponses } from "./prospective.js";
-import { avalancheCurrent, avalancheDates, avalancheUrl, buildSkiSnapshot, HORIZON_KEYS, firstSkiDate, horizonUrl, localDateOf, metaUrl, parseAvalanche, SKI_SNAPSHOT_VERSION, snapshotStale } from "./ski-core.js";
+import { avalancheCurrent, avalancheDates, avalancheUrl, buildSkiSnapshot, HORIZON_KEYS, firstSkiDate, horizonUrl, levelsUrl, localDateOf, metaUrl, parseAvalanche, SKI_SNAPSHOT_VERSION, snapshotStale } from "./ski-core.js";
 import { renderSkiPage } from "./ski-page.js";
 
 /**
@@ -76,7 +76,9 @@ export function readSnapshot(path: string = SNAPSHOT_PATH): SkiSnapshot | null {
 }
 
 /** Sequential on purpose: Open-Meteo answers a burst of parallel requests with an error body under
- * HTTP 200. The run metadata is best effort - without it the page just omits the run time. */
+ * HTTP 200. The run metadata is best effort - without it the page just omits the run time. So are
+ * the pressure levels a horizon takes from another model (step 11a): without them the weather table
+ * shows the 10 m wind and names no station "in cloud". */
 export async function fetchSkiResponses(cfg: SkiConfig = SKI_CONFIG, nowMs = Date.now()): Promise<Responses> {
   const first = firstSkiDate(nowMs, cfg);
   const responses: Responses = {};
@@ -88,7 +90,16 @@ export async function fetchSkiResponses(cfg: SkiConfig = SKI_CONFIG, nowMs = Dat
     } catch {
       meta = null;
     }
-    responses[key] = { data, meta };
+    let levels: unknown = null;
+    const url = levelsUrl(cfg, key, first);
+    if (url) {
+      try {
+        levels = await fetchJson<unknown>(url, { timeoutMs: 60_000, retries: 1 });
+      } catch (err) {
+        console.warn(`Tlakové hladiny (${key}) sa nepodarilo stiahnuť (${err instanceof Error ? err.message : String(err)}) – vietor a oblačnosť vo výške staníc budú z prízemných hodnôt.`);
+      }
+    }
+    responses[key] = { data, meta, levels };
   }
   return responses;
 }

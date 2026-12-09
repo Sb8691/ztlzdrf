@@ -13,8 +13,12 @@ Definície, dáta, overenie a všetky čísla sú v [METODIKA.md](METODIKA.md).
 | Časť | Model (cez [Open-Meteo](https://open-meteo.com/)) | Čo ukazuje |
 |---|---|---|
 | Najbližší lyžiarsky deň | DWD ICON-D2 2,2 km | karta na stredisko: pravdepodobnosť dobrého / ujde / zlého dňa a čo ho môže pokaziť, šanca na prašan s POWDER ALERT, očakávaný nový sneh, teploty, vietor, slnko, lavínový stupeň; odkazy na snehovú správu, webkameru a lavínovú správu |
-| Najbližšie 3 dni | ECMWF IFS 9 km | tabuľka deň × stredisko (pruh, dobré %, teplota hore, šanca na prašan, nový sneh, silnejší vietor) a hodinový graf (teplota hore a dole, sneh, nárazy) |
+| Najbližších 5 dní | ECMWF IFS 9 km | tabuľka deň × stredisko (pruh, dobré %, teplota hore, šanca na prašan, nový sneh, silnejší vietor) a hodinový graf (teplota hore a dole, sneh, nárazy) |
 | Výhľad na 10 dní | ECMWF ENS 0,25°, 51 scenárov | podiely scenárov dobré / ujde / zlé (nekalibrované) a rozpätie snehu |
+
+Stránka sa prerába (krok 11, od 9. 12. 2026): pri každom stredisku bude počasie dole / v strede / hore
+teraz a na 3 a 5 dní, predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera;
+z doterajšieho obsahu ostane POWDER ALERT. Dáta pre tri výšky už snímka nesie (11a).
 
 „Najbližší lyžiarsky deň“ je dnešok, kým lanovky bežia (9:00–16:00), potom zajtrajšok. Keď model
 nevidí pri hornej stanici aspoň 30 cm snehu, deň sa nehodnotí a karta ukáže **Bez snehu**. Predpoveď
@@ -70,7 +74,7 @@ GitHub Pages servuje statické súbory, server tu nie je. `docs/index.html` nesi
 ktorý ju vypočítal a nakreslí:
 
 ```
-Open-Meteo ───────┐                              ┌─> docs/data/ski.json   (snímka, verzia 6)
+Open-Meteo ───────┐                              ┌─> docs/data/ski.json   (snímka, verzia 7)
                   ├─> src/ski.ts (CI 3× denne) ──┼─> docs/index.html      (predkreslená stránka + kód)
 avalanche.report ─┘                              └─> data/prospective/<sezóna>.jsonl (log na overenie)
 
@@ -144,7 +148,7 @@ Open-Meteo sa volá postupne; `scripts/lib/cache.ts` pri minútovom limite čak�
 
 ## Stav a denník krokov
 
-Stav k 23. 10. 2026: kroky 0–9 sú hotové a nasadené, krok 10 (opravy z review) prebieha. Rozhodujúci
+Stav k 9. 12. 2026: kroky 0–10 sú hotové a nasadené, krok 11 (nové rozhranie) prebieha. Rozhodujúci
 test modelu je sezóna 2026/27. Každý krok je samostatný commit schválený majiteľom; rozhodnutia s
 dátumom sú v METODIKA §2.
 
@@ -161,6 +165,8 @@ dátumom sú v METODIKA §2.
 | 8 – predpoklad snehu | 16. 10. 2026 | „Bez snehu“ z modelovej pokrývky ICON-D2 (BSS 0,31, AUC 0,95) | §4.7, §5.5 |
 | 9 – lavínový stupeň | 16. 10. 2026 | stupeň EAWS regiónu hornej stanice na karte najbližšieho dňa | §4.8 |
 | 10 – review a opravy | 23.–24. 10. 2026 | review kódu, skriptov, dokumentácie a CI; 10a jeden README (TODO.md zlúčené), opravy METODIKA; 10b stránka a log: platná lavínová správa, obnova otvorenej stránky, časové limity, log bez straty riadku; 10c CI: akcie v7, limit 20 min, ručný beh mimo sezóny mimo logu; 10d čísla: BSS brány pokrývky 0,31 namiesto 0,46 (klimatológia z dlhých radov), backtest na úplnom archíve ICON-D2 s orezaným ΔHS, krivky bez zmeny | §2, §4.7, §4.8, §5.1, §5.2, §5.5 |
+
+| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). Čaká: 11b rozhranie, 11c prevádzka a snehová správa, 11d webkamery, 11e upratanie | §2, §4.9 |
 
 ## Sezóna 2026/27
 
@@ -194,6 +200,11 @@ dátumom sú v METODIKA §2.
 ## Otvorené
 
 **Čaká na majiteľa:**
+
+- **Zdroj prevádzky stredísk (krok 11c)** – otvorené lanovky, zjazdovky a výška snehu zo snehovej správy.
+  Bergfex sa automaticky čítať nedá (403, ochrana proti robotom). Možnosti a ich podmienky sú v METODIKA
+  §4.9: intermaps (lanovky a zjazdovky, všetky štyri strediská), kaernten.at (výška snehu), alebo len odkazy,
+  kým nepríde písomný súhlas.
 
 - **LWD Kärnten** – odpoveď na žiadosť zo 16. 10. 2026 (staničné dáta Turracherhöhe 2900265 a Falkert
   2900240 a odvodené čísla v `data/`; Abteilung 3, abt3.katastrophenschutz@ktn.gv.at). Dovtedy sa surové

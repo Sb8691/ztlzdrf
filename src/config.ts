@@ -21,6 +21,12 @@
  * region geodata (regions.avalanches.org, 2026-10-16; `npm run regions` repeats the check, since the
  * polygons carry start and end dates). Turracher Höhe's valley station is already in Styria
  * (AT-06-18, a different service on a different platform); the page follows the top station.
+ *
+ * `mid` is the third height of the weather table (step 11a, 9 Dec 2026): a real station between the
+ * two where the lifts have one (the Kaiserburgbahn's middle station; the Kornockbahn's valley station
+ * on the pass), else the midpoint of the main lift's line (Falkertlift, Kruckenlift). Positions from
+ * the OpenStreetMap lift lines, heights from the resort's lift data where it gives one (1363 m), else
+ * from the Copernicus 90 m terrain model at the point.
  */
 import { COVER_MODEL } from "./cover-model.js";
 import { POWDER_MODEL } from "./powder-model.js";
@@ -34,6 +40,7 @@ export const SKI_RESORTS = [
     shortName: "Bad Klein\u00adkirchheim",
     base: { name: "Sonnwiesenbahn I", latitude: 46.8116, longitude: 13.7727, elevation: 1017 },
     top: { name: "Kaiserburgbahn II", latitude: 46.7835, longitude: 13.8267, elevation: 2043 },
+    mid: { name: "Kaiserburgbahn, medzistanica", latitude: 46.8, longitude: 13.8086, elevation: 1363 },
     links: {
       snowReport: "https://www.badkleinkirchheim.com/skigebiet/pisten-anlagen/",
       webcam: "https://www.badkleinkirchheim.com/info-kontakt/webcams/",
@@ -48,6 +55,7 @@ export const SKI_RESORTS = [
     shortName: "Falkert",
     base: { name: "Falkertlift, dolná stanica", latitude: 46.8639, longitude: 13.8323, elevation: 1840 },
     top: { name: "Falkertlift, horná stanica", latitude: 46.8702, longitude: 13.8192, elevation: 2107 },
+    mid: { name: "Falkertlift, stred trate", latitude: 46.867, longitude: 13.8258, elevation: 1969 },
     links: {
       snowReport: "https://www.bergfex.at/falkert/schneebericht/",
       webcam: "https://www.heidialm.at/de/service/wetter-und-webcams",
@@ -62,6 +70,7 @@ export const SKI_RESORTS = [
     shortName: "Turracher Höhe",
     base: { name: "Turrachbahn", latitude: 46.9416, longitude: 13.8901, elevation: 1396 },
     top: { name: "Kornockbahn", latitude: 46.9156, longitude: 13.8559, elevation: 2197 },
+    mid: { name: "Kornockbahn, dolná stanica (sedlo)", latitude: 46.9227, longitude: 13.8698, elevation: 1785 },
     links: {
       snowReport: "https://www.turracherhoehe.at/de/winter/bahnen-und-pisten",
       webcam: "https://www.turracherhoehe.at/de/aktuelles/webcams",
@@ -76,6 +85,7 @@ export const SKI_RESORTS = [
     shortName: "Hochrindl",
     base: { name: "Sonnenlift", latitude: 46.85, longitude: 13.978, elevation: 1476 },
     top: { name: "Kruckenlift", latitude: 46.8389, longitude: 13.9695, elevation: 1832 },
+    mid: { name: "Kruckenlift, stred trate", latitude: 46.8444, longitude: 13.9738, elevation: 1607 },
     links: {
       snowReport: "https://www.bergfex.at/hochrindl/schneebericht/",
       webcam: "https://www.hochrindl.at/webcams/",
@@ -98,6 +108,11 @@ export const SKI_RESORTS = [
  * The first day runs on ICON-D2 since step 4 of the powder model (4 Oct 2026): it is the only
  * short-range model with a winter archive, so its POWDER_SNEH probability is verified (BSS 0.34 one
  * day ahead, METODIKA §4); AROME has no archive and cannot be checked.
+ *
+ * `levels` (step 11a) names the pressure levels a deterministic horizon reads the wind and the cloud
+ * at station height from. ICON-D2 carries them itself; Open-Meteo's 9 km IFS has none, so that
+ * horizon asks the same model's 0.25° product for them (verified live 2026-12-09: ICON-D2 900, 850,
+ * 800 and 700 hPa to 48 h; ecmwf_ifs025 925, 850 and 700 hPa; ecmwf_ifs none).
  */
 export const SKI_CONFIG = {
   timezone: "Europe/Vienna",
@@ -107,8 +122,8 @@ export const SKI_CONFIG = {
   liftCloseHour: 16,
   resorts: SKI_RESORTS,
   horizons: {
-    now: { days: 1, model: "icon_d2", metaDomain: "dwd_icon_d2", label: "DWD ICON-D2 2,2 km", ensemble: false },
-    short: { days: 3, model: "ecmwf_ifs", metaDomain: "ecmwf_ifs", label: "ECMWF IFS 9 km", ensemble: false },
+    now: { days: 1, model: "icon_d2", metaDomain: "dwd_icon_d2", label: "DWD ICON-D2 2,2 km", ensemble: false, levels: { model: null as string | null, hPa: [900, 850, 800, 700] } },
+    short: { days: 5, model: "ecmwf_ifs", metaDomain: "ecmwf_ifs", label: "ECMWF IFS 9 km", ensemble: false, levels: { model: "ecmwf_ifs025" as string | null, hPa: [925, 850, 700] } },
     long: {
       days: 10,
       model: "ecmwf_ifs025",
@@ -141,6 +156,24 @@ export const SKI_CONFIG = {
     softSnowShare: 0.5,
     /** Less sunshine than this during lift hours = overcast, poorer visibility (fair). */
     minSunHours: 1,
+  },
+  /**
+   * The weather at the three heights of a resort (step 11a). These are display choices, not verified
+   * thresholds: an hour counts as wet from `precipMinMm`; a station is "in cloud" when the model's
+   * cloud cover at its height (between pressure levels) reaches `inCloudPct`; otherwise the sky is
+   * named from the cell's total cloud cover. A day is named after rain or snow from `wetHours` wet
+   * lift hours, after cloud from `fogHours` lift hours in cloud. `currentHours` is how far past the
+   * fetch the hourly lines behind "now" reach. The avalanche bulletin's "treeline" is taken as
+   * `treelineM` (the Nockberge forest ends at about 1900-2000 m).
+   */
+  weather: {
+    precipMinMm: 0.1,
+    inCloudPct: 80,
+    sky: { clearPct: 20, partlyPct: 60, cloudyPct: 90 },
+    wetHours: 2,
+    fogHours: 4,
+    currentHours: 12,
+    treelineM: 1900,
   },
   /** A generator run reuses a snapshot younger than this instead of re-fetching. */
   serverMinRefreshMinutes: 20,

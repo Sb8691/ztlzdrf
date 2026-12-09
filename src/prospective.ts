@@ -29,7 +29,7 @@ export const VERIFICATION_STATIONS = [
 ];
 
 export type HorizonKey = "now" | "short" | "long";
-export type Responses = Record<string, { data: unknown; meta: unknown }>;
+export type Responses = Record<string, { data: unknown; meta: unknown; levels?: unknown }>;
 export type StationResponses = Partial<Record<HorizonKey, unknown>>;
 
 export interface ForecastLogLine {
