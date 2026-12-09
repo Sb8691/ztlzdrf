@@ -540,6 +540,22 @@ function wrapText(text, room) {
  * the "now" line passes behind the words.
  */
 function visibilityStrip(cells, opts, tz) {
+  return levelStrip(cells, opts, tz, SIGHT_STRIP);
+}
+
+/** What levelStrip needs to know of a strip: its title, how a span's tip starts, the class prefix of its
+ * shades, its levels in the legend's order with their words, and the words of a span's causes. */
+const SIGHT_STRIP = { name: "Viditeľnosť", tip: "Viditeľnosť hore", cls: "sk-v-", levels: ["good", "reduced", "poor"], word: VIS_WORD, cause: VIS_CAUSE };
+/** The cloud cover of the model's cell (cloudLevel in ski-core.js), in the words of the sky. */
+const CLOUD_STRIP = { name: "Oblačnosť", tip: "Oblačnosť", cls: "sk-c-", levels: ["clear", "partly", "cloudy", "overcast"], word: SKY_WORD, cause: {} };
+
+/** The cloud cover's strip: cells `{ t, fromMs, toMs, level, cause: null, pct }` (daySeries' `cloud`). */
+function cloudStrip(cells, opts, tz) {
+  return levelStrip(cells, opts, tz, CLOUD_STRIP);
+}
+
+/** A strip of levels over the lift hours - the visibility's (above) or the cloud cover's. */
+function levelStrip(cells, opts, tz, kind) {
   const { x0, x1, xOf } = opts;
   const y0 = PAD.top;
   let spans = "";
@@ -551,16 +567,19 @@ function visibilityStrip(cells, opts, tz) {
     const b = xOf(list[run.to].toMs) - (run.to < list.length - 1 ? 1 : 0);
     const width = b - a;
     if (width < 1) continue;
-    const cls = run.level ? `sk-v-${run.level}` : "sk-v-none";
+    const cls = `${kind.cls}${run.level || "none"}`;
     const causes = [...new Set(list.slice(run.from, run.to + 1).map((c) => c.cause))];
-    const word = run.level ? VIS_WORD[run.level] : "bez údaja";
-    const named = causes.filter(Boolean).map((c) => VIS_CAUSE[c]);
+    const word = run.level ? kind.word[run.level] : "bez údaja";
+    const named = causes.filter(Boolean).map((c) => kind.cause[c]);
+    // The cloud cover's own numbers, as a range over the span: "(65–85 %)".
+    const pcts = list.slice(run.from, run.to + 1).map((c) => c.pct).filter(has);
+    const share = pcts.length ? ` (${range(Math.min(...pcts), Math.max(...pcts), "%")})` : "";
     const first = list[run.from].t;
     const last = list[run.to].t;
     const hours = first === null ? "" : ` ${last > first ? `${clockOf(first, tz)}–${clockOf(last, tz)}` : clockOf(first, tz)}`;
-    const tip = `Viditeľnosť hore${hours}: ${word}${named.length ? ` · ${named.join(", ")}` : ""}`;
+    const tip = `${kind.tip}${hours}: ${word}${share}${named.length ? ` · ${named.join(", ")}` : ""}`;
     spans += `<rect class="sk-vspan ${cls}" x="${a.toFixed(1)}" y="${y0}" width="${width.toFixed(1)}" height="${STRIP_H}" rx="3"><title>${esc(tip)}</title></rect>`;
-    const options = [...(run.level && causes.length === 1 && causes[0] ? [`${word} · ${VIS_CAUSE[causes[0]]}`] : []), word];
+    const options = [...(run.level && causes.length === 1 && causes[0] ? [`${word} · ${kind.cause[causes[0]]}`] : []), word];
     const fit = options.find((w) => w.length * CHAR_W + 8 <= width);
     if (fit) {
       // A plate of the span's own shade under the word hides the "now" line there.
@@ -571,9 +590,9 @@ function visibilityStrip(cells, opts, tz) {
         `<text class="sk-vword ${cls}" x="${mid.toFixed(1)}" y="${y0 + STRIP_H / 2 + 3}" text-anchor="middle">${esc(fit)}</text>`;
     }
   }
-  const name = "Viditeľnosť";
-  const items = ["good", "reduced", "poor", ...(opts.empty ? [null] : [])].map((level) =>
-    keyItem(level ? VIS_WORD[level] : "bez údaja", (x, y) => `<rect class="sk-vspan ${level ? `sk-v-${level}` : "sk-v-none"}" x="${x.toFixed(1)}" y="${y - 8}" width="10" height="9" rx="2"/>`)
+  const name = kind.name;
+  const items = [...kind.levels, ...(opts.empty ? [null] : [])].map((level) =>
+    keyItem(level ? kind.word[level] : "bez údaja", (x, y) => `<rect class="sk-vspan ${kind.cls}${level || "none"}" x="${x.toFixed(1)}" y="${y - 8}" width="10" height="9" rx="2"/>`)
   );
   const k = keyRow(items, x0 + name.length * TITLE_CHAR_W + 12, x0, opts.width - 2, 11);
   // The spans and words were drawn from the first line down; with the legend under the title they move.
@@ -596,9 +615,14 @@ function levelRuns(cells) {
 
 /** The strip in words, for the chart's label: "dobrá 9:00–12:00, zlá 13:00–16:00". */
 function sightRuns(cells, tz) {
+  return levelWords(cells, VIS_WORD, tz);
+}
+
+/** A strip's cells in words, each run of one level with its hours; `word` names the levels. */
+function levelWords(cells, word, tz) {
   if (!cells.length) return "bez údaja";
   return levelRuns(cells)
-    .map((r) => `${r.level ? VIS_WORD[r.level] : "bez údaja"} ${clockOf(cells[r.from].t, tz)}${r.to > r.from ? `–${clockOf(cells[r.to].t, tz)}` : ""}`)
+    .map((r) => `${r.level ? word[r.level] : "bez údaja"} ${clockOf(cells[r.from].t, tz)}${r.to > r.from ? `–${clockOf(cells[r.to].t, tz)}` : ""}`)
     .join(", ");
 }
 
@@ -677,7 +701,7 @@ function stepWord(stepH) {
  * one per step of a coarser model with the hours it holds (cut to the lift hours) - the water of its
  * snow hours and of its rain hours, and the new snow in cm. `vis` are the visibility's cells, on the
  * coarser of the model's step and the step of the pressure levels that say whether the top is in cloud
- * (another model's where the horizon's own has none). The rest sums the day up for its tab and its label, from those same marks.
+ * (another model's where the horizon's own has none); `cloud` are the cloud cover's cells, on the model's own step (step 17). The rest sums the day up for its tab and its label, from those same marks.
  */
 function daySeries(d, H, cfg) {
   const L = d.lines;
@@ -761,6 +785,12 @@ function daySeries(d, H, cfg) {
       }))
     : [];
 
+  // The cloud cover of the cell, at the model's own step like the lines above.
+  const cloud = spansOf(drawn.filter((t) => onStep(t, stepS(t))), openMs, closeMs).map((c) => {
+    const pct = at("cloudPct", c.t);
+    return { ...c, pct, level: cloudLevel(pct, cfg), cause: null };
+  });
+
   const temps = temp.data.filter(has);
   const gusts = gust.data.filter(has);
   return {
@@ -771,6 +801,7 @@ function daySeries(d, H, cfg) {
     wind,
     falls,
     vis,
+    cloud,
     fallKnown,
     tempRange: temps.length ? { min: Math.min(...temps), max: Math.max(...temps) } : null,
     gustMax: gusts.length ? Math.max(...gusts) : null,
@@ -859,6 +890,7 @@ function dayWords(d, valley, cfg) {
     const fall = [S.anySnow ? `nový sneh hore ${num(S.snowCm, 1)}${NB}cm` : "", S.anyRain ? `dážď hore ${num(S.rainMm, 1)}${NB}mm` : ""].filter(Boolean);
     out.push(...(fall.length ? fall : ["bez zrážok"]));
   }
+  out.push(`oblačnosť ${levelWords(S.cloud, SKY_WORD, tz)}`);
   if (cfg.weather.visibility) out.push(`viditeľnosť hore ${sightRuns(S.vis, tz)}`);
   return out;
 }
@@ -868,8 +900,8 @@ function dayWords(d, valley, cfg) {
  * panels over the resort's lift hours - the temperature with the 0 °C line, its part above zero amber
  * (step 14e), and under it the sentence about the valley when the base is above zero; the wind (the mean
  * wind a line, the gusts a band over it, amber and orange above the day rules' limits, step 13c); what
- * falls, snow and rain in millimetres of water in one lower panel, "Zrážky" (step 14c); and a strip of
- * the visibility (step 13b). The hours stand in a row under the chart, its x axis (step 15b; over it in
+ * falls, snow and rain in millimetres of water in one lower panel, "Zrážky" (step 14c); a strip of
+ * the cell's cloud cover (step 17) and one of the visibility (step 13b). The hours stand in a row under the chart, its x axis (step 15b; over it in
  * step 14d), the lines are named at their ends, and the "now" line is drawn while the day is under way.
  *
  * `shared` is what the resort's days have in common, so that a tab changes neither a row's scale nor the
@@ -877,7 +909,7 @@ function dayWords(d, valley, cfg) {
  * under way (`nowRow`: every day keeps the row of the word "teraz"), the most lines the valley's
  * sentence takes (`valleyMax`) and this day's (`valley`), whether a day has anything falling
  * (`fallPanel`, with the kinds in `anySnow` and `anyRain`: a dry day then has the panel too, with a
- * sentence in it) and whether a day has a stamp without visibility (`visEmpty`). `widthPx` is the room
+ * sentence in it) and whether a day has a stamp without visibility (`visEmpty`) or without cloud cover (`cloudEmpty`). `widthPx` is the room
  * the page gives the chart (renderSki's `view.width`).
  */
 function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
@@ -952,7 +984,13 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
   ];
   const charts = stackPanels(rows, top);
   // The strip under them, out of the hours' hover strips: each of its spans names itself.
-  const strip = cfg.weather.visibility ? stackPanels([visibilityStrip(S.vis, { ...base, empty: shared.visEmpty, fromMs: openMs, toMs: closeMs }, tz)], charts.y) : null;
+  const strip = stackPanels(
+    [
+      cloudStrip(S.cloud, { ...base, empty: shared.cloudEmpty, fromMs: openMs, toMs: closeMs }, tz),
+      ...(cfg.weather.visibility ? [visibilityStrip(S.vis, { ...base, empty: shared.visEmpty, fromMs: openMs, toMs: closeMs }, tz)] : []),
+    ],
+    charts.y
+  );
   let body = charts.body + (strip ? strip.body : "");
   // A day of the coarser model is not marked in the chart or on its tab (step 15c, the owner: no word
   // "výhľad"); the line under the chart names the model, and the label does for a reader who cannot see it.
@@ -997,10 +1035,12 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
     const w = S.wind.times.indexOf(c.t);
     const f = S.falls.find((x) => x.toMs === c.t);
     const v = S.vis.find((x) => c.t >= x.fromMs && c.t <= x.toMs);
+    const o = S.cloud.find((x) => x.t === c.t);
     const tip =
       `${clockOf(c.t, tz)} · teplota hore ${unit(S.temp.data[i], "°C", 1)}` +
       ` · ${w >= 0 ? `vietor ${unit(S.wind.data[w], "km/h")}, ` : ""}nárazy ${unit(S.gust.data[i], "km/h")}` +
       (f ? ` · ${fell(f)}` : "") +
+      ` · oblačnosť ${o && o.level ? `${unit(o.pct, "%")} (${SKY_WORD[o.level]})` : "–"}` +
       (cfg.weather.visibility ? ` · ${sight(v)}` : "");
     const a = xOf(c.fromMs);
     body += `<rect class="sk-hit" x="${a.toFixed(1)}" y="${hitTop}" width="${(xOf(c.toMs) - a).toFixed(1)}" height="${hitH}"><title>${esc(tip)}</title></rect>`;
@@ -1267,6 +1307,7 @@ function daysSection(resort, days, page, cfg, nowMs, widthPx) {
     valley,
     valleyMax: Math.max(0, ...[...valley.values()].map((lines) => lines.length)),
     visEmpty: drawn.some((d) => !d.series.vis.length || d.series.vis.some((c) => !c.level)),
+    cloudEmpty: drawn.some((d) => !d.series.cloud.length || d.series.cloud.some((c) => !c.level)),
   };
   const own = days.map((d) => page.indexOf(d.date));
   const classes = (prefix, k) =>

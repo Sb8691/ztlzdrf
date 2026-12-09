@@ -947,10 +947,21 @@ export function skyOf(hour, cfg) {
   if (hour.precipMm === null || hour.tempC === null) return null;
   if (hour.precipMm >= w.precipMinMm) return round3(hour.tempC) <= cfg.rules.snowMaxTempC ? "snow" : "rain";
   if (hour.levelCloudPct !== null && hour.levelCloudPct >= w.inCloudPct) return "fog";
-  if (hour.cloudPct === null) return null;
-  if (hour.cloudPct <= w.sky.clearPct) return "clear";
-  if (hour.cloudPct <= w.sky.partlyPct) return "partly";
-  return hour.cloudPct <= w.sky.cloudyPct ? "cloudy" : "overcast";
+  return cloudLevel(hour.cloudPct, cfg);
+}
+
+/**
+ * The word for the cell's total cloud cover (%): "clear", "partly", "cloudy" or "overcast" by
+ * cfg.weather.sky; null when the cover is missing. It is the cover of the whole column over the model's
+ * cell - high thin cloud counts as much as low thick cloud, and it does not say whether a station is
+ * under, in or above the cloud (that is `inCloud`, from the pressure levels).
+ */
+export function cloudLevel(cloudPct, cfg) {
+  const sky = cfg.weather.sky;
+  if (cloudPct === null || cloudPct === undefined) return null;
+  if (cloudPct <= sky.clearPct) return "clear";
+  if (cloudPct <= sky.partlyPct) return "partly";
+  return cloudPct <= sky.cloudyPct ? "cloudy" : "overcast";
 }
 
 const oneDecimal = (v) => (v === null ? null : Math.round(v * 10) / 10);

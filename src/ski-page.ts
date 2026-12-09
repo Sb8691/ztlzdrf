@@ -48,6 +48,8 @@ const STYLES = `
   --warn-1: #f3d9a8; --warn-2: #dc8f2e; --warn-2-text: #1d2125;
   --warn-bg: #fdf3e7; --warn-text: #7a4a12;
   --vis-good: #e8ecea;
+  /* The cloud cover's strip: one blue-grey darkening with the cover. */
+  --cloud-1: #e3e9ee; --cloud-2: #c9d3dc; --cloud-3: #a5b1bd; --cloud-4: #84919d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -60,6 +62,7 @@ const STYLES = `
     --warn-1: #5a4626; --warn-2: #c98330; --warn-2-text: #14171a;
     --warn-bg: #33291a; --warn-text: #e8c489;
     --vis-good: #2a3036;
+    --cloud-1: #2a3037; --cloud-2: #39424b; --cloud-3: #4c5762; --cloud-4: #616d79;
   }
 }
 * { box-sizing: border-box; }
@@ -242,17 +245,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .sk-endlabel { fill: var(--text); font-size: 9px; }
 .sk-endlabel.sk-strong { font-weight: 650; }
 .sk-endlabel.sk-soft { fill: var(--muted); font-size: 8px; }
-/* The visibility strip (step 13b): one hue darkening with the level, the word always in the span or named in the title row. */
+/* The visibility strip (step 13b): one hue darkening with the level, the word always in the span or named in the title row.
+   The cloud cover's strip over it (step 17) is drawn the same way in its own blue-grey. */
 .sk-vspan.sk-v-good, .sk-vplate.sk-v-good { fill: var(--vis-good); }
 .sk-vspan.sk-v-reduced, .sk-vplate.sk-v-reduced { fill: var(--warn-1); }
 .sk-vspan.sk-v-poor, .sk-vplate.sk-v-poor { fill: var(--warn-2); }
-.sk-vspan.sk-v-none { fill: transparent; stroke: var(--hairline); stroke-dasharray: 3 2; }
-.sk-vplate.sk-v-none { fill: var(--surface); }
+.sk-vspan.sk-c-clear, .sk-vplate.sk-c-clear { fill: var(--cloud-1); }
+.sk-vspan.sk-c-partly, .sk-vplate.sk-c-partly { fill: var(--cloud-2); }
+.sk-vspan.sk-c-cloudy, .sk-vplate.sk-c-cloudy { fill: var(--cloud-3); }
+.sk-vspan.sk-c-overcast, .sk-vplate.sk-c-overcast { fill: var(--cloud-4); }
+.sk-vspan.sk-v-none, .sk-vspan.sk-c-none { fill: transparent; stroke: var(--hairline); stroke-dasharray: 3 2; }
+.sk-vplate.sk-v-none, .sk-vplate.sk-c-none { fill: var(--surface); }
 .sk-vword { fill: var(--text); font-size: 9px; }
 .sk-vword.sk-v-poor { fill: var(--warn-2-text); font-weight: 600; }
 /* Pointing at a word or the "now" line in the strip reaches the span under it, which names itself. */
 .sk-vplate, .sk-vword, .sk-nowline { pointer-events: none; }
-.sk-vword.sk-v-none { fill: var(--muted); font-style: italic; }
+.sk-vword.sk-v-none, .sk-vword.sk-c-none { fill: var(--muted); font-style: italic; }
 .sk-hit { fill: transparent; }
 .sk-hit:hover { fill: var(--lift); }
 
