@@ -188,6 +188,26 @@ export function liftDayAt(nowMs, resort, cfg) {
   return nowMs < localHourMs(today, liftHoursOf(resort, cfg).close, cfg.timezone) ? today : addDays(today, 1);
 }
 
+/**
+ * The step, in hours, at which a horizon's model itself gives its values at the instant `tMs` (step 15):
+ * Open-Meteo answers every hour whatever the model's own step and fills the hours in between itself.
+ * A horizon without `steps` is hourly all the way (ICON-D2). One with `steps` is hourly up to
+ * `hourlyLeadH` hours after its run `runAtMs` and gives every `laterH`-th hour after that; without a
+ * known run it is taken as the coarser step everywhere, never as the finer one.
+ */
+export function modelStepH(h, runAtMs, tMs) {
+  const s = h ? h.steps : null;
+  if (!s) return 1;
+  const known = runAtMs !== null && runAtMs !== undefined;
+  return known && tMs <= runAtMs + s.hourlyLeadH * HOUR_MS ? 1 : s.laterH;
+}
+
+/** Whether a full hour is one of a step's own stamps: the models count their steps from 00:00 UTC. */
+export function onStep(tMs, stepH) {
+  const hours = tMs / HOUR_MS;
+  return Number.isInteger(hours) && hours % stepH === 0;
+}
+
 /** The local dates a horizon shows. */
 export function horizonDates(cfg, key, firstDate) {
   const out = [];
@@ -1087,17 +1107,17 @@ function resortPoints(points, cfg, r) {
 }
 
 /**
- * The hourly lines behind the lift-hours chart and the night's snow (step 12b), over [fromMs, toMs]:
+ * The hourly lines behind the lift-hours chart (step 12b), over [fromMs, toMs]:
  * temperature at the top and at the base, the wind at the top station's height, the cell's gust and
  * precipitation at the top, and what of that precipitation is snow at the top (snowCm); since step 13b
  * whether the top station is in cloud (`topInCloud`, as in levelHour) - and, added by addVisibility, the
- * visibility model's `visibilityM`. Since step 14 also what a day's head needs: the top station's word
- * for the hour (`sky`), the cell's cloud cover (`cloudPct`) and its sunshine (`sunS`, seconds), and the
- * lines come from both deterministic horizons. A missing value is null in its line.
+ * visibility model's `visibilityM`. Since step 14 also what the day's word for the sky needs (liftDay):
+ * the top station's word for the hour (`sky`) and the cell's cloud cover (`cloudPct`), and the lines
+ * come from both deterministic horizons. A missing value is null in its line.
  */
 function liftLines(stations, cfg, fromMs, toMs) {
   const { top, base } = stations;
-  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [], topInCloud: [], sky: [], cloudPct: [], sunS: [] };
+  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [], topInCloud: [], sky: [], cloudPct: [] };
   if (!top || !base) return out;
   const tm = top.point.members[0];
   const bm = base.point.members[0];
@@ -1118,20 +1138,18 @@ function liftLines(stations, cfg, fromMs, toMs) {
     out.topInCloud.push(h.inCloud);
     out.sky.push(h.sky);
     out.cloudPct.push(wholeNumber(h.cloudPct));
-    out.sunS.push(wholeNumber(tm.sunSeconds[i]));
   }
   return out;
 }
 
 /**
- * One lift day of a resort from hourly lines (liftLines): what the chart's day head says and what a
- * summary column draws (step 14) - computed the same way for either model. Over the stamps the chart
- * draws (the full hours from the opening to the close, both included): the temperature range at the
- * top and at the base, the strongest mean wind and the strongest gust. Over the hours that end within
- * the lift hours (as everywhere else): the new snow and the rain at the top, the sunshine and the day's
- * word for the sky (daySky). `complete` says whether every drawn stamp has its temperatures,
- * precipitation and gust - whether the lines' model covers the whole day. Each value is null on its own
- * when an hour it needs is missing - never a smaller sum or a narrower range.
+ * One lift day of a resort from hourly lines (liftLines), the same for either model: when its lifts open
+ * and close, whether the lines hold the whole day (`complete`: every full hour from the opening to the
+ * close, both included, has its temperatures, precipitation and gust - where the fine model ends is read
+ * from this), and the day's word for the sky (daySky) over the hours that end within the lift hours -
+ * null when an hour it needs is missing. What the day's chart and its tab say in numbers is summed
+ * from the marks the chart draws, in ski-ui.js (step 15; the day heads and summary columns of step 14,
+ * which took their numbers from here, are gone).
  */
 export function liftDay(lines, date, resort, cfg) {
   const hrs = liftHoursOf(resort, cfg);
@@ -1147,63 +1165,13 @@ export function liftDay(lines, date, resort, cfg) {
       return i === undefined || !lines[name] ? null : lines[name][i];
     });
   const known = (xs) => xs.length > 0 && xs.every((v) => v !== null && v !== undefined);
-  const span = (xs) => (known(xs) ? { min: Math.min(...xs), max: Math.max(...xs) } : null);
-  const peak = (xs) => (known(xs) ? Math.max(...xs) : null);
-  const total = (xs) => (known(xs) ? round3(xs.reduce((a, b) => a + b, 0)) : null);
-  const topT = col("topTempC", drawn);
-  const baseT = col("baseTempC", drawn);
-  const gust = col("gustKmh", drawn);
-  const snow = col("snowCm", ending);
-  const wet = col("precipMm", ending);
-  // What falls at the top is snow or rain, never both in one hour (as in the chart's panels).
-  const rain = known(snow) && known(wet) ? wet.map((p, k) => (snow[k] > 0 ? 0 : p)) : [];
-  const sun = total(col("sunS", ending));
   return {
     date,
     openMs,
     closeMs,
-    complete: known(topT) && known(baseT) && known(gust) && known(col("precipMm", drawn)),
-    topTemp: span(topT),
-    baseTemp: span(baseT),
-    windKmh: peak(col("windKmh", drawn)),
-    gustKmh: peak(gust),
-    snowCm: total(snow),
-    rainMm: total(rain),
-    sunHours: sun === null ? null : round3(sun / 3600),
+    complete: ["topTempC", "baseTempC", "gustKmh", "precipMm"].every((name) => known(col(name, drawn))),
     sky: daySky(col("sky", ending), col("cloudPct", ending), cfg),
-    hours: ending.length,
   };
-}
-
-/**
- * New snow (cm) at the top station in the hours between two instants, from the lift-hours lines: the
- * hours ending after `fromMs` up to `toMs`, both taken back to the full hour (with lifts closing at
- * 16:30 the hour from 16:00 counts as night). Null when one of those hours is missing - never a
- * smaller sum.
- */
-export function snowBetween(lines, fromMs, toMs) {
-  if (!lines || !lines.timesMs) return null;
-  const idx = indexByTime(lines.timesMs);
-  const floor = (ms) => Math.floor(ms / HOUR_MS) * HOUR_MS;
-  let sum = 0;
-  for (const t of stamps(floor(fromMs), floor(toMs))) {
-    const i = idx.get(t);
-    const v = i === undefined ? null : lines.snowCm[i];
-    if (v === null || v === undefined) return null;
-    sum += v;
-  }
-  return round3(sum);
-}
-
-/**
- * The night before a resort's lift day: from the close of the day before to the day's opening, with
- * the new snow at the top in between (snowBetween; null when an hour is missing).
- */
-export function nightSnow(lines, date, resort, cfg) {
-  const hrs = liftHoursOf(resort, cfg);
-  const fromMs = localHourMs(addDays(date, -1), hrs.close, cfg.timezone);
-  const toMs = localHourMs(date, hrs.open, cfg.timezone);
-  return { fromMs, toMs, cm: snowBetween(lines, fromMs, toMs) };
 }
 
 /**
@@ -1216,8 +1184,7 @@ export function nightSnow(lines, date, resort, cfg) {
  * behind the lift-hours chart (`liftHourly`, step 12b; since step 14 in both deterministic horizons):
  * from noon of the day before the first lift day to the end of the day after the last day - the extra
  * day the request already holds (requestDates). So a page read after the lifts have closed still has
- * tomorrow until it gets a new snapshot, and "Predpoveď" (step 14b), which starts the day after the lift
- * day, has its fifth day.
+ * tomorrow until it gets a new snapshot, and the chart's day tabs (step 15) their fourth day.
  * The table of the base, middle and top station per day (`levels`, step 11a) is gone since step 14.
  */
 export function judgeDeterministic(points, cfg, dates, law = null, publishedMs = 0, model = null, anchors = null, weather = {}) {
@@ -1529,13 +1496,16 @@ export function buildOperations(cfg, status, snow, earlier = null) {
  * `current` on the first horizon's resorts (the hourly lines behind "now"), `levelsFrom` on horizons;
  * the short horizon reaches five days. 8 (9 Dec 2026): `operations` (what the resorts report: open
  * lifts and pistes, snow depth of the snow report; or null). 9 (9 Dec 2026): `liftHourly` on the first
- * horizon's resorts (the hourly lines behind the lift-hours charts and the night's snow). 10 (9 Dec 2026):
+ * horizon's resorts (the hourly lines behind the lift-hours charts). 10 (9 Dec 2026):
  * `inCloud` in the hourly lines behind "now" and `visibilityM` beside them (the visibility, step 13).
  * 11 (9 Dec 2026): `topInCloud` and `visibilityM` in `liftHourly` (the lift-hours visibility strip, step 13b).
- * 12 (9 Dec 2026): `liftHourly` in both deterministic horizons, with `sky`, `cloudPct` and `sunS`; the days
+ * 12 (9 Dec 2026): `liftHourly` in both deterministic horizons, with `sky` and `cloudPct` (and `sunS`); the days
  * lose `levels` and the resorts `hourly`, the lines behind "now" `snow24Cm` and `depthCm`, the requests the
- * middle station (step 14: one chart instead of the table of three heights). */
-export const SKI_SNAPSHOT_VERSION = 12;
+ * middle station (step 14: one chart instead of the table of three heights). 13 (9 Dec 2026): the
+ * config in the snapshot names the steps of the short horizon's model (`steps`, `levels.stepH`); a
+ * snapshot without them would have the chart of an outlook day draw the hours Open-Meteo fills in as
+ * the model's own (step 15); `liftHourly` loses `sunS`, which only the day heads of step 14 read. */
+export const SKI_SNAPSHOT_VERSION = 13;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 

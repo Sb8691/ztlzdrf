@@ -130,6 +130,17 @@ export const SKI_RESORTS = [
  * at station height from. ICON-D2 carries them itself; Open-Meteo's 9 km IFS has none, so that
  * horizon asks the same model's 0.25° product for them (verified live 2026-12-09: ICON-D2 900, 850,
  * 800 and 700 hPa to 48 h; ecmwf_ifs025 925, 850 and 700 hPa; ecmwf_ifs none).
+ *
+ * `steps` and `levels.stepH` (step 15) say at which step a model itself gives its values, so the chart
+ * of a day draws them at that step and leaves the hours in between alone. Open-Meteo answers every hour
+ * for every model and fills the gaps itself, and its `temporal_resolution=native` says "hourly" for the
+ * 9 km IFS all the way. Checked in the data on 9 Dec 2026: the 9 km IFS is hourly up to 90 hours after
+ * its run and three-hourly from there on (past +90 h the visibility runs straight between the
+ * three-hourly stamps and the precipitation comes in equal thirds; ECMWF documents the same step for its
+ * high-resolution run, and six-hourly only past +144 h, beyond the days the page draws); the 0.25° IFS,
+ * where the wind and the cloud at station height come from, is three-hourly from the start (its
+ * meta.json: temporal_resolution_seconds 10800). The three-hourly stamps are 00, 03, ... UTC. ICON-D2 is
+ * hourly throughout and carries neither.
  */
 export const SKI_CONFIG = {
   timezone: "Europe/Vienna",
@@ -137,14 +148,23 @@ export const SKI_CONFIG = {
    * and skiresort for Falkert and Hochrindl). These are the hours of every verdict and of the band in
    * the hourly chart. The lift-hours charts of step 12b read them per resort (liftHoursOf in
    * ski-core.js): a resort may carry its own `liftHours: { open: 8.5, close: 16 }` in local decimal
-   * hours, which then moves only its charts and its night's snow, not the verdicts; none does today.
+   * hours, which then moves only its charts, not the verdicts; none does today.
    * Without any hours at all those charts fall back to 08:00-17:00. */
   liftOpenHour: 9,
   liftCloseHour: 16,
   resorts: SKI_RESORTS,
   horizons: {
     now: { days: 1, model: "icon_d2", metaDomain: "dwd_icon_d2", label: "DWD ICON-D2 2,2 km", ensemble: false, levels: { model: null as string | null, hPa: [900, 850, 800, 700] } },
-    short: { days: 5, model: "ecmwf_ifs", metaDomain: "ecmwf_ifs", label: "ECMWF IFS 9 km", ensemble: false, levels: { model: "ecmwf_ifs025" as string | null, hPa: [925, 850, 700] } },
+    short: {
+      days: 5,
+      model: "ecmwf_ifs",
+      metaDomain: "ecmwf_ifs",
+      label: "ECMWF IFS 9 km",
+      ensemble: false,
+      /** The model's own time step (modelStepH in ski-core.js): see the note above. */
+      steps: { hourlyLeadH: 90, laterH: 3 },
+      levels: { model: "ecmwf_ifs025" as string | null, hPa: [925, 850, 700], stepH: 3 },
+    },
     long: {
       days: 10,
       model: "ecmwf_ifs025",

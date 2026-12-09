@@ -22,7 +22,7 @@ export function clientBundle(): string {
 }
 
 export interface ClientRender {
-  renderSki(snapshot: unknown, nowMs: number, view?: { chart?: number; resort?: string; width?: number }): string;
+  renderSki(snapshot: unknown, nowMs: number, view?: { day?: string; resort?: string; width?: number }): string;
   renderMetaText(snapshot: unknown, nowMs: number | null): string;
 }
 
@@ -38,11 +38,11 @@ const STYLES = `
   --hairline: #e3e5e4; --grid: #ebedec; --accent: #2f6fb0;
   --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
   --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
-  /* One colour, one meaning, in every chart (step 13c): blue is the top station, plum the base (apart
-     from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), the gusts a
-     see-through blue over the mean wind. In "Zrážky" (step 14d, the owner's choice) new snow is white
-     with an outline - a neutral, told from rain by the hollow bar as well - and rain a lighter blue. */
-  --top: #2a78d6; --base: #934a85; --snow: #ffffff; --snow-edge: #5f6b75; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
+  /* One colour, one meaning in the chart (step 13c): blue is the top station - the only one it draws
+     since step 15 - the gusts a see-through blue over the mean wind. In "Zrážky" (step 14d, the owner's
+     choice) new snow is white with an outline - a neutral, told from rain by the hollow bar as well -
+     and rain a lighter blue. */
+  --top: #2a78d6; --snow: #ffffff; --snow-edge: #5f6b75; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
   /* Warning only: amber for "watch out", the darker orange for "bad" - gusts over the day rules'
      limits, reduced and poor visibility; the tiles' warning background and text. */
   --warn-1: #f3d9a8; --warn-2: #dc8f2e; --warn-2-text: #1d2125;
@@ -56,7 +56,7 @@ const STYLES = `
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
     --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
     --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
-    --top: #3987e5; --base: #a95f9b; --snow: #e6ebef; --snow-edge: #e6ebef; --rain: #5a9ff0; --gust: rgba(57, 135, 229, 0.24);
+    --top: #3987e5; --snow: #e6ebef; --snow-edge: #e6ebef; --rain: #5a9ff0; --gust: rgba(57, 135, 229, 0.24);
     --warn-1: #5a4626; --warn-2: #c98330; --warn-2-text: #14171a;
     --warn-bg: #33291a; --warn-text: #e8c489;
     --vis-good: #2a3036;
@@ -81,18 +81,18 @@ button {
   font: inherit; color: inherit; cursor: pointer;
   background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px;
 }
-button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #sk-refresh { margin-top: 14px; padding: 10px 16px; min-height: 44px; font-weight: 550; }
 #sk-refresh[disabled] { opacity: 0.6; cursor: progress; }
 
 .sk-none { font-weight: 400; font-style: italic; color: var(--muted); }
 
-/* The switch of "Predpoveď" (3 / 5 days) and the resort tabs: radio buttons ahead of the resorts. The
-   labels of the first are in each resort's heading, the labels of the second are the tabs; tabStyles()
-   adds the rules that show the resort of the checked tab. A click on a label focuses its button, and the
-   browser scrolls to whatever it focuses: fixed to the corner of the window the button is always in
-   view, so the page stays where the reader was. */
-.sk-viewsw, .sk-tabsw { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+/* The days of the chart and the resort tabs: radio buttons ahead of the resorts. The labels of the
+   first are the day tabs in each resort, the labels of the second are the resort tabs; dayStyles() and
+   tabStyles() add the rules that show the day and the resort of the checked ones. A click on a label
+   focuses its button, and the browser scrolls to whatever it focuses: fixed to the corner of the window
+   the button is always in view, so the page stays where the reader was. */
+.sk-daysw, .sk-tabsw { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .sk-defs { position: absolute; }
 .sk-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
 .sk-tabs label { display: inline-flex; align-items: center; min-height: 40px; padding: 0 15px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.9rem; font-weight: 550; cursor: pointer; user-select: none; }
@@ -109,10 +109,12 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-resort h2 { margin: 0; font-size: 1.22rem; font-weight: 640; }
 .sk-resort h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 18px 0 4px; font-size: 0.98rem; font-weight: 620; }
 .sk-resort h3 small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+/* A heading only a screen reader meets: the day tabs stand where the chart's heading was (step 15). */
+.sk-resort h3.sk-vh { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); }
 .sk-season { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
 .sk-flag { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lift); font-size: 0.88rem; }
-/* The resort's links as a row of buttons at the end of its block (step 14b). */
-.sk-links { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 18px 0 6px; font-size: 0.86rem; }
+/* The resort's links as a row of buttons under its name (step 15; at the end of its block in step 14b). */
+.sk-links { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 10px 0 0; font-size: 0.86rem; }
 .sk-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); text-decoration: none; font-weight: 550; }
 .sk-links a:hover { border-color: var(--accent); }
 
@@ -121,8 +123,10 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-lv th, .sk-lv td { padding: 7px 6px; text-align: left; vertical-align: top; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
 /* "Now" as a row of key values (step 12b): two to a row on a phone, three from a little wider. An odd
    one out takes the rest of its row. */
-.sk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 0; }
-.sk-facts > div { min-width: 0; padding: 7px 10px 8px; border: 1px solid var(--hairline); border-radius: 8px; }
+/* Values, not buttons (step 15c, the owner): flat cells divided by hairlines like the rows of the
+   resort's report beside them - outlined rounded boxes are what the page's tabs and links look like. */
+.sk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 6px 0 0; border-bottom: 1px solid var(--grid); }
+.sk-facts > div { min-width: 0; padding: 7px 8px 8px; border-top: 1px solid var(--grid); }
 .sk-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .sk-facts dt { font-size: 0.78rem; color: var(--muted); }
 .sk-facts dt small { font-size: inherit; font-variant-numeric: tabular-nums; }
@@ -130,7 +134,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-facts dd small { display: block; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 .sk-facts dd .sk-none { font-weight: 400; }
 /* A value past a limit (step 14: every tile that has one, with its words). */
-.sk-facts .sk-over { background: var(--warn-bg); border-color: transparent; }
+.sk-facts .sk-over { background: var(--warn-bg); }
 .sk-facts .sk-over dt, .sk-facts .sk-over dd, .sk-facts .sk-over dd small { color: var(--warn-text); }
 .sk-lvword { font-size: 0.9rem; font-weight: 550; }
 .sk-lvat { display: inline-block; margin-right: 8px; font-size: 0.86rem; font-weight: 400; white-space: nowrap; }
@@ -147,24 +151,43 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-ico-snow, .sk-ico-rain { color: var(--top); }
 .sk-arrow { margin: 0 3px; color: var(--muted); }
 
-/* The switch of "Predpoveď" (step 14b): the label of the checked view drawn as pressed, only its view shown. */
-.sk-switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; font-size: 0.82rem; font-weight: 550; }
-.sk-switch label { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; cursor: pointer; user-select: none; }
-.sk-switch label + label { border-left: 1px solid var(--hairline); }
-#sk-w3:checked ~ .sk-grid label[for="sk-w3"], #sk-w5:checked ~ .sk-grid label[for="sk-w5"] { background: var(--accent); color: var(--on-accent); }
-#sk-w3:not(:checked) ~ .sk-grid .sk-view3, #sk-w5:not(:checked) ~ .sk-grid .sk-view5 { display: none; }
-#sk-w3:focus-visible ~ .sk-grid label[for="sk-w3"], #sk-w5:focus-visible ~ .sk-grid label[for="sk-w5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The day tabs of the chart (step 15): four to a row at every width - a narrow tab shortens its
+   summary, never its name. The open day's tab is drawn as pressed (dayStyles). */
+.sk-dtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 20px 0 0; }
+.sk-dt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; min-height: 50px; padding: 6px 2px 5px; border: 1px solid var(--hairline); border-radius: 10px; background: var(--surface); text-align: center; cursor: pointer; user-select: none; }
+.sk-dtn { font-size: 0.8rem; font-weight: 620; white-space: nowrap; }
+.sk-dts { display: inline-flex; align-items: center; gap: 3px; font-size: 0.76rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sk-dts .sk-ico { width: 16px; height: 16px; }
+/* Gusts over the upper limit or rain at the top that day; the tab's title says which. */
+.sk-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn-2); box-shadow: 0 0 0 1.5px var(--surface); }
+.sk-ds-long { display: none; }
+@media (max-width: 370px) {
+  .sk-dtn { font-size: 0.76rem; }
+  .sk-dts { gap: 2px; font-size: 0.7rem; }
+  .sk-dts .sk-ico { width: 14px; height: 14px; }
+}
+@media (min-width: 560px) {
+  .sk-dtabs { gap: 8px; }
+  .sk-dt { padding: 7px 6px 6px; }
+  .sk-dtn { font-size: 0.88rem; }
+  .sk-dts { font-size: 0.8rem; }
+  .sk-ds-long { display: inline; }
+  .sk-ds-short { display: none; }
+  .sk-dot { top: 7px; right: 8px; }
+}
+/* Every day's chart lies in the same cell, only the open one is seen: the section is as high as its
+   highest day whichever tab is open, so a tab never moves the page. */
+.sk-days { display: grid; }
+.sk-day { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.sk-dayinfo { margin: 10px 0 2px; font-size: 0.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-dayinfo b { font-weight: 600; color: var(--text); }
 
-/* The charts (step 14): drawn for the room they have; five days on a phone scroll inside the chart, not
-   the page. No head over "Dnes" since step 14d. */
+/* The chart (step 14): drawn for the room it has. */
 .sk-wx { min-width: 0; }
-.sk-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .sk-plot { max-width: 100%; }
-.sk-plot.sk-wide { max-width: none; }
 
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
-/* Straight under the resort's name, without a heading (step 14b). */
-.sk-rep { margin: 12px 0 0; }
+.sk-rep { margin: 6px 0 0; }
 .sk-rep th { width: 46%; font-weight: 400; color: var(--muted); }
 .sk-rep tr:first-child th, .sk-rep tr:first-child td { border-top: 0; }
 .sk-rep td { font-variant-numeric: tabular-nums; }
@@ -185,14 +208,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-lvl4 { background: #ff0000; color: #fff; }
 .sk-lvl5 { background: #800000; color: #fff; }
 
-details { margin: 10px 0 0; }
-summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-svg { display: block; width: 100%; height: auto; }
 .sk-ptitle { fill: var(--text); font-size: 10px; font-weight: 600; }
 .sk-tick { fill: var(--muted); font-size: 9px; }
-/* Under each row of "Predpoveď" (step 14b): the day's name, and "výhľad" under a summary day. */
-.sk-daytick { fill: var(--text); font-size: 9px; font-weight: 600; }
-.sk-sumtag { fill: var(--muted); font-size: 8px; font-style: italic; }
 /* Not "sk-grid": that is the element around the resorts, and a stroke set there is inherited by
    every text and shape of every chart inside it. */
 .sk-gridline { stroke: var(--grid); stroke-width: 1; }
@@ -200,11 +218,16 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-reftick { font-weight: 600; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
-.sk-line.sk-base { stroke: var(--base); }
-/* The top's temperature above 0 °C in "Dnes" (step 14e): the warning colour of the other charts - the
-   stronger one, the pale amber fill would not carry a 2px line. The valley's sentence under that row. */
+/* The top's temperature above 0 °C (step 14e): the warning colour of the other rows - the stronger one,
+   the pale amber fill would not carry a 2px line. The valley's sentence under that row. */
 .sk-line.sk-warm { stroke: var(--warn-2); }
 .sk-valley { fill: var(--warn-text); font-size: 9px; font-weight: 600; }
+/* A point of a line whose model gives a value only every third hour (step 15), in the line's colour. */
+.sk-pt.sk-top, .sk-pt.sk-mean, .sk-pt.sk-gust { fill: var(--top); }
+.sk-pt.sk-warm { fill: var(--warn-2); }
+/* A sentence in an empty plot: nothing falls that day, or the model has no value. */
+/* "výhľad" in the chart of a day from the coarser model. */
+.sk-plotnote { fill: var(--muted); font-size: 9px; font-style: italic; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
 .sk-bar.sk-snow { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 1; }
 .sk-bar.sk-rain { fill: var(--rain); }
 /* Wind (step 13c): the mean wind the main line, the gusts a band over it with a thin top edge. */
@@ -230,23 +253,20 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 /* Pointing at a word or the "now" line in the strip reaches the span under it, which names itself. */
 .sk-vplate, .sk-vword, .sk-nowline { pointer-events: none; }
 .sk-vword.sk-v-none { fill: var(--muted); font-style: italic; }
-/* A summary day (step 14): a muted ground, its marks a little lighter, its numbers small. */
-.sk-sumbg { fill: var(--band); }
-.sk-sum { opacity: 0.8; }
-.sk-sbar.sk-top { fill: var(--top); }
-.sk-sbar.sk-base { fill: var(--base); }
-.sk-sbar.sk-mean { fill: var(--top); fill-opacity: 0.6; }
-.sk-snum { fill: var(--text); font-size: 8px; font-variant-numeric: tabular-nums; }
-.sk-nightmark { fill: var(--text); font-size: 9px; font-weight: 600; }
-.sk-nighttick { stroke: var(--muted); stroke-width: 1; }
-.sk-nightmark.sk-v-none { fill: var(--muted); font-weight: 400; font-style: italic; }
 .sk-hit { fill: transparent; }
 .sk-hit:hover { fill: var(--lift); }
 
-.sk-method { margin-top: 30px; padding: 4px 16px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; font-size: 0.88rem; }
-.sk-method p, .sk-method ul { margin: 0 0 8px; }
-footer { margin: 30px 0 0; padding-top: 18px; border-top: 1px solid var(--hairline); font-size: 0.82rem; color: var(--muted); }
+/* The footer is one line (step 15c): "Použité dáta" opens a dialog with the sources and their licences. */
+footer { margin: 30px 0 0; padding-top: 10px; border-top: 1px solid var(--hairline); font-size: 0.82rem; color: var(--muted); }
 footer p { margin: 0 0 6px; }
+#sk-about-open { min-height: 40px; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+.sk-about { width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 40px); padding: 0; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); color: var(--text); }
+.sk-about::backdrop { background: rgba(0, 0, 0, 0.5); }
+.sk-about-box { padding: 16px 16px 14px; font-size: 0.86rem; }
+.sk-about h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.sk-about p { margin: 0 0 8px; }
+.sk-about form { margin: 14px 0 0; text-align: right; }
+.sk-about form button { min-height: 40px; padding: 0 16px; font-weight: 550; }
 
 @media (max-width: 560px) {
   h1 { font-size: 1.35rem; }
@@ -264,6 +284,25 @@ footer p { margin: 0 0 6px; }
  * button with the n-th resort by itself. Written as "hide the others", so a resort without a rule
  * stays visible.
  */
+/**
+ * The rules behind the day tabs of the chart (step 15): the tab of the checked day button is drawn as
+ * pressed and only that day's chart is seen. The buttons are counted from the page's first day (renderSki
+ * in ski-ui.js), one more than a resort has tabs for.
+ */
+function dayStyles(): string {
+  let css = "";
+  for (let i = 0; i <= 4; i++) {
+    const on = `#sk-d${i}:checked ~ .sk-grid`;
+    css +=
+      `${on} .sk-dt${i} { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }\n` +
+      `${on} .sk-dt${i} .sk-dts, ${on} .sk-dt${i} .sk-ico { color: inherit; }\n` +
+      `${on} .sk-dt${i} .sk-dot { box-shadow: 0 0 0 1.5px var(--accent); }\n` +
+      `#sk-d${i}:focus-visible ~ .sk-grid .sk-dt${i} { outline: 2px solid var(--accent); outline-offset: 2px; }\n` +
+      `${on} .sk-day${i} { visibility: visible; }\n`;
+  }
+  return css;
+}
+
 function tabStyles(resorts: { id: string }[]): string {
   return resorts
     .map(({ id }) => {
@@ -310,6 +349,15 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
   const operationsCredit = opsParts.length ? `\n  <p>Hlásenia stredísk: ${opsParts.join("; ")}. Údaje patria strediskám a týmto zdrojom.</p>` : "";
   const cams = snapshot.config.webcams;
   const webcamCredit = cams && cams.enabled ? `\n  <p>Obrázky webkamier: ${link(cams.provider.url, cams.provider.name)}.</p>` : "";
+  // The sources and their licences: the text of the "Použité dáta" dialog (step 15c; the footer's
+  // paragraphs until then), repeated in the footer itself for a reader without JavaScript.
+  const credits =
+    `\n  <p>Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke. Pred cestou pozrite snehovú správu a webkameru.</p>` +
+    `\n  <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2 a ECMWF IFS).</p>` +
+    `\n  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>` +
+    avalancheCredit +
+    operationsCredit +
+    webcamCredit;
   // Escaping "<" keeps any string value from ending the JSON block early.
   const json = JSON.stringify(snapshot).replace(/</g, "\\u003c");
 
@@ -319,8 +367,8 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Lyžiarske podmienky</title>
-<meta name="description" content="Počasie dole, v strede a hore, nový sneh a lavínový stupeň: ${names}. Teraz a na 5 dní." />
-<style>${STYLES}${tabStyles(snapshot.config.resorts)}</style>
+<meta name="description" content="Počasie hore a dole, nový sneh a lavínový stupeň: ${names}. Teraz a na štyri dni." />
+<style>${STYLES}${dayStyles()}${tabStyles(snapshot.config.resorts)}</style>
 </head>
 <body>
 <div class="sk-wrap">
@@ -332,10 +380,16 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 </header>
 <main id="sk-main">${main}</main>
 <footer>
-  <p>Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke. Pred cestou pozrite snehovú správu a webkameru.</p>
-  <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2 a ECMWF IFS).</p>
-  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}${operationsCredit}${webcamCredit}
+  <button type="button" id="sk-about-open" commandfor="sk-about" command="show-modal" aria-haspopup="dialog">Použité dáta</button>
+  <noscript>${credits}
+  </noscript>
 </footer>
+<dialog id="sk-about" class="sk-about" aria-labelledby="sk-about-title" closedby="any">
+<div class="sk-about-box">
+  <h2 id="sk-about-title">Použité dáta</h2>${credits}
+  <form method="dialog"><button>Zavrieť</button></form>
+</div>
+</dialog>
 </div>
 <script type="application/json" id="sk-snapshot">${json}</script>
 <script type="module">
