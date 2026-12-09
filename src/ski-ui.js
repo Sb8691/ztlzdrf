@@ -617,7 +617,7 @@ function renderSki(snapshot, nowMs, view = {}) {
     // point at, so it works without JavaScript and one choice holds for the whole page.
     `<input class="sk-daysw" type="radio" name="sk-days" id="sk-d3" aria-label="Predpoveď na ${near} dni"${wide ? "" : " checked"}>` +
     `<input class="sk-daysw" type="radio" name="sk-days" id="sk-d5" aria-label="Predpoveď na ${all} dní"${wide ? " checked" : ""}>` +
-    `<nav class="sk-nav" aria-label="Strediská">${cfg.resorts.map((r) => `<a href="#sk-r-${esc(r.id)}">${esc(r.shortName.replace(/­/g, ""))}</a>`).join("")}</nav>` +
+    `<nav class="sk-nav" aria-label="Strediská">${cfg.resorts.map((r) => `<a href="#sk-r-${esc(r.id)}">${esc(r.shortName)}</a>`).join("")}</nav>` +
     `<p class="sk-src">Teraz a prvý deň: ${esc(source(H.now))} · ďalšie dni: ${esc(source(H.short))}${avalancheSource(ava, nowMs, cfg)}</p>` +
     `<p class="sk-note">Počasie dole, v strede a hore je predpoveď modelu, nie meranie.${ava ? "" : " Lavínová správa pre tento deň nie je k dispozícii."}</p>` +
     `<div class="sk-grid">` +
@@ -698,7 +698,8 @@ async function refresh() {
     const first = firstSkiDate(Date.now(), cfg);
     const responses = {};
     // Sequential on purpose: Open-Meteo answers a burst of parallel requests with an error body.
-    for (const key of HORIZON_KEYS) {
+    // Only the horizons the page draws; the ten-day ensemble is the generator's, for the season log.
+    for (const key of pageHorizonKeys(cfg)) {
       const data = await getJson(horizonUrl(cfg, key, first));
       let meta = null;
       try {

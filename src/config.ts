@@ -45,8 +45,8 @@ export const SKI_RESORTS = [
   {
     id: "bad-kleinkirchheim",
     name: "Bad Kleinkirchheim / St. Oswald",
-    /** Soft hyphen, so the narrow phone table column can break the long word. */
-    shortName: "Bad Klein\u00adkirchheim",
+    /** The name on the jump links at the top of the page. */
+    shortName: "Bad Kleinkirchheim",
     base: { name: "Sonnwiesenbahn I", latitude: 46.8116, longitude: 13.7727, elevation: 1017 },
     top: { name: "Kaiserburgbahn II", latitude: 46.7835, longitude: 13.8267, elevation: 2043 },
     mid: { name: "Kaiserburgbahn, medzistanica", latitude: 46.8, longitude: 13.8086, elevation: 1363 },
@@ -157,6 +157,11 @@ export const SKI_CONFIG = {
       metaDomain: "ecmwf_ifs025_ensemble",
       label: "ECMWF ENS 0,25°",
       ensemble: true,
+      /**
+       * Not drawn since step 11b: the generator still fetches it for the season log, the open page
+       * leaves it out of its refresh (about 2.3 MB saved each time, step 11e).
+       */
+      logOnly: true,
       /** Control + 50 members, verified live 2026-10-03. */
       expectedMembers: 51,
     },

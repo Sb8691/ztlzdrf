@@ -34,6 +34,7 @@ sú po anglicky, tento dokument po slovensky. Dátumy sú absolútne.
 | Dátum | Rozhodnutie / predpoklad | Kto |
 |---|---|---|
 | 9. 12. 2026 | Krok 11 (nové rozhranie): pri každom stredisku počasie dole / v strede / hore (teplota, obloha, zrážky, výška snehu, vietor, lavínový stupeň) teraz a na 3 a 5 dní, k tomu predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera. Rozhodnutia: z doterajšieho obsahu ostáva na stránke len POWDER ALERT (pruhy dobré / ujde / zlé a 10-dňový výhľad zo stránky preč, výpočet a log bežia ďalej); predpoveď ako tabuľka s dňami v riadkoch; webkamery ako obrázky, kde to prevádzkovateľ povoľuje (foto-webcam.eu), inak odkaz; zdroj prevádzky stredísk zatiaľ nerozhodnutý (Bergfex sa automaticky čítať nedá, §4.9) | majiteľ |
+| 9. 12. 2026 | Krok 11e (upratanie): otvorená stránka pri obnove nesťahuje 10-dňový ansámbel (2,3 MB), ktorý sa od 11b nekreslí – horizont `long` má `logOnly` a snímka z prehliadača ho nemá; generátor ho sťahuje ďalej, lebo log sezóny z neho berie podiely aj členov; hodinový graf ostáva (rozhodnutie majiteľa); verdikty dňa, podiely a brána pokrývky ostávajú v snímke kvôli logu, hoci ich stránka nekreslí; §4.6–4.8 dostali poznámku, čo z nich už neplatí pre zobrazenie | majiteľ (graf), Fable |
 | 9. 12. 2026 | Krok 11d (webkamery): obrázky tam, kde to prevádzkovateľ povoľuje (rozhodnutie majiteľa z 9. 12.) – dve kamery foto-webcam.eu na stredisko, jedna vysoko a jedna nízko: Bad Kleinkirchheim `kaiserburg` a `kaiserburg-tal`, Falkert `falkert-nord` a `falkert`, Turracher Höhe `turrach-ost` a `turrach-west`; Hochrindl (PanoCloud) a Kornock (feratel) vloženie nepovoľujú, ostáva odkaz na webkamery strediska; na úzkej obrazovke sú obrázky pod sebou v plnej šírke, na širšej vedľa seba; výber kamier a popisy sú voľba zobrazenia | majiteľ (obrázky áno), Fable (výber kamier) |
 | 9. 12. 2026 | Krok 11c (hlásenia stredísk): majiteľ vybral intermaps (lanovky a zjazdovky) a prehľad snehových správ Kärnten Werbung (výška snehu) so zdrojom uvedeným na stránke; žiadosti o súhlas obom pošle majiteľ. Bergfex sa nepoužije (ochrana proti robotom sa neobchádza). Rátajú sa všetky položky mapy (aj vleky, pásy a lyžiarske trasy), stav „neznámy“ nie je „zatvorené“; hlásenie sa ukazuje vždy s časom poslednej zmeny a neskrýva sa podľa veku, lebo čas je čas zmeny, nie potvrdenia; prehliadač číta len intermaps (CORS), snehovú správu len generátor; kilometre zjazdoviek sa neukazujú (dĺžky v mape chýbajú); značka „v prevádzke / mimo prevádzky“ z prehľadu sa nepreberá (význam neoverený) | majiteľ (zdroj), Fable (zobrazenie) |
 | 9. 12. 2026 | Krok 11b (rozhranie): blok na stredisko – „Teraz“ (riadky veličiny, stĺpce dole / stred / hore) a predpoveď s dňami v riadkoch, prepínač 3 / 5 dní bez JavaScriptu; prvý deň z ICON-D2, ďalšie z IFS; POWDER ALERT ostáva (značka pri dni a veta nad tabuľkami), šanca pod prahom značky len číslom od 5 %; pruhy, „Bez snehu“ a 10-dňový výhľad sa nekreslia, výpočet a log bežia ďalej; mokrá hodina zdvihnutá z 0,1 na 0,2 mm (dve hodiny po 0,1 mm nazývali deň „prší“) a zrážky cez deň sa v bunke píšu od 0,5 mm – obe sú voľby zobrazenia, nie koeficienty modelu, log ich neobsahuje; lavínový riadok nezávisí od toho, či prišlo počasie pre danú výšku; hodinový graf ostal (rozbaľovací), majiteľ rozhodne, či ho chce | Fable (rozloženie vybral majiteľ 9. 12.) |
@@ -612,6 +613,10 @@ overovacie stanice (stanica je sama sebe dolnou stanicou, bez inverzie). Verdikt
 
 ### 4.6 Zobrazenie na stránke (krok 7, 5. 10. 2026)
 
+> **Od kroku 11b (9. 12. 2026) stránka toto zobrazenie nemá:** pruhy dobré / ujde / zlé, dôvody, inverziu
+> ani tabuľku deň × stredisko nekreslí (§4.9). Podiely dňa sa počítajú ďalej a idú do logu sezóny; zobrazenie
+> prašanu (značka, „okolo / až“, pásmo teploty) ostalo. Text nižšie je záznam stavu z októbra 2026.
+
 Majiteľ 5. 10. 2026 rozhodol, že stránka má ukazovať pravdepodobnosti namiesto áno/nie („Ano zobrazovat
 pravdepodobnosti“); pôvodné „UI/UX nerieš“ zo zadania tým padlo. Plán kroku (jeden vizuálny jazyk, podiely
 aj pri deterministických dňoch, prašan s ALERTom, dôvody od 20 %, živé načítanie do `docs/`) schválený
@@ -646,6 +651,9 @@ aj pri deterministických dňoch, prašan s ALERTom, dôvody od 20 %, živé na�
   telefónu aj plochy; značka ALERT dostala vlastný riadok, lebo v stĺpci hodnôt lámala popis.
 
 ### 4.7 Snehová pokrývka ako predpoklad dňa (krok 8, 16. 10. 2026)
+
+> **Od kroku 11b (9. 12. 2026) stránka „Bez snehu“ neukazuje** – kreslí priamo modelovú výšku snehu pri
+> každej stanici (§4.9) a od kroku 11c výšku zo snehovej správy (§4.10). Brána sa počíta ďalej pre log.
 
 Majiteľ 16. 10. 2026 ukázal, že stránka v októbri kreslí „dobré 0 %“ a oranžový pruh, hoci nikde nie je
 sneh: pravidlá hodnotia počasie lyžiarskeho dňa, nie to, či je na čom lyžovať. Plán kroku (brána z
@@ -697,6 +705,9 @@ ostáva; posledný deň výhľadu) schválený s odporúčanými voľbami.
   uprostred, stránka („Bez snehu“ bez pruhu, poznámka sezóny s prelomom roka, kratší výhľad s vysvetlením).
 
 ### 4.8 Lavínové nebezpečenstvo na karte (krok 9, 16. 10. 2026)
+
+> **Od kroku 11b (9. 12. 2026)** nie je stupeň na karte, ale v riadku „Lavíny (1–5)“ tabuľky „Teraz“ pre
+> výšku každej stanice (`avalancheAt`, §4.9) a vo vete pod ňou; zdroj, platnosť a čítanie správy platia ďalej.
 
 Majiteľ 16. 10. 2026: pridať lavínové nebezpečenstvo k strediskám; písomnú žiadosť LWD Kärnten odoslal.
 Plán schválený s odporúčaným zobrazením (stupeň + výška + denný chod + tendencia, bez nemeckého textu správy).
@@ -1186,9 +1197,8 @@ proti klimatológii stanice, pevný prah „model ≥ 30 cm“ takmer nič. IFS 
   slabne (BSS ≈ 0,1, pri 131 h ≈ 0); jeho spoľahlivosť pri vysokých pravdepodobnostiach stojí na jednotkách
   prípadov. Rozhodujúce overenie príde až zo sezóny 2026/27.
 
-- Podiely 10-dňového výhľadu sú podiely členov ansámblu, nie kalibrované pravdepodobnosti; na stránke stoja
-  vedľa kalibrovaných podielov D0–D+2 a sú tak označené. Log zbiera členov, aby sa po sezóne 2026/27 dala
-  kalibrácia doplniť.
+- Podiely 10-dňového výhľadu sú podiely členov ansámblu, nie kalibrované pravdepodobnosti; od kroku 11b sa
+  na stránke nekreslia. Log zbiera členov, aby sa po sezóne 2026/27 dala kalibrácia doplniť.
 
 - Pokrývka (§4.7): krivka je len z ICON-D2 a z predstihu 0; úroveň pre ďalšie dni je dnešná, zmena z iného
   modelu je neoverený predpoklad; nad 1 700 m model podhodnocuje (Villacher Alpe), čo brána rieši len

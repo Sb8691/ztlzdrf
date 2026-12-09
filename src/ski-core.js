@@ -19,6 +19,11 @@
  * calibrated probability of >= 15 cm of new snow in the 24 h to 09:00 at the top station, from the
  * two-part distribution in src/powder-model.ts (fitted in scripts/model-fit.ts, METODIKA §4).
  *
+ * Since step 11 (9 Dec 2026) the page draws the weather at three heights (levelDay, levelHours), the
+ * powder probability, the avalanche level and what the resorts report. The day verdicts, their
+ * good / fair / bad shares, the snow-cover gate and the ten-day ensemble are still computed here, but
+ * only for the season log that the May 2027 verification reads (src/prospective.ts).
+ *
  * What the data can and cannot say (verified live 2026-10-03): Open-Meteo's `elevation=` only
  * re-computes temperature for the given height. Precipitation, gusts and sunshine are the model
  * cell's values, identical for a resort's base and top. So whether a millimetre falls as rain or as
@@ -65,6 +70,12 @@ export const EXPECTED_UNITS = {
 };
 
 export const HORIZON_KEYS = ["now", "short", "long"];
+
+/** The horizons the page draws - what the open page fetches on a refresh. A `logOnly` horizon (the
+ * ten-day ensemble since step 11e) is the generator's alone, for the season log. */
+export function pageHorizonKeys(cfg) {
+  return HORIZON_KEYS.filter((key) => !cfg.horizons[key].logOnly);
+}
 
 // ---------------------------------------------------------------------------
 // Local time (DST-safe, no offset tables)
@@ -761,7 +772,8 @@ export function dayQuality(top, base, date, cfg, idx, model) {
  */
 
 /**
- * The day's verdict as the three shares the page draws, the same three the ensemble days carry
+ * The day's verdict as three shares, the same three the ensemble days carry. The page drew them
+ * until step 11b; since then they are kept for the season log only
  * (step 7, METODIKA §4.6): P(bad) = 1 − (1 − P rain ≥ rainBadMm)(1 − P gust > gustBadKmh), P(good) =
  * the calibrated good-day product - zero when the valley is soft, a temperature rule that stays
  * deterministic - and "fair" the rest. Both products verified against a direct fit (§5.4). Whole
@@ -1106,7 +1118,7 @@ function hourlyFor(top, base, dates, cfg) {
 
 /**
  * A deterministic horizon: one verdict per resort and day with its calibrated quality and the
- * good / fair / bad shares drawn from it, the POWDER_SNEH probability of the day (null without a
+ * good / fair / bad shares derived from it, the POWDER_SNEH probability of the day (null without a
  * law for the model), plus the hourly lines behind it.
  *
  * Since step 11a every day also carries `levels`: the weather at the base, middle and top station
@@ -1437,8 +1449,10 @@ export const SKI_SNAPSHOT_VERSION = 8;
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 
 /**
- * Everything the page draws, derived once by whoever has the raw responses - the generator, or the
- * page after a refresh. `responses[key]` is `{ data, meta }` for each of HORIZON_KEYS, plus
+ * Everything the page draws and the season log records, derived once by whoever has the raw
+ * responses - the generator, or the
+ * page after a refresh. `responses[key]` is `{ data, meta }` for each of HORIZON_KEYS (the page may
+ * leave out a `logOnly` horizon, which the snapshot then does not have), plus
  * `levels` (the answer to levelsUrl) where the horizon's pressure levels come from another model; `avalanche`
  * is parseAvalanche's result for the first lift day, or null when there is no bulletin (the fetch is
  * the caller's, since a missing bulletin is a normal state and never fails a snapshot). `operations`
@@ -1457,6 +1471,8 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
   let depths = null;
   for (const key of HORIZON_KEYS) {
     const h = cfg.horizons[key];
+    // A horizon kept only for the log may be absent: the open page does not fetch it.
+    if (h.logOnly && !responses[key]) continue;
     const dates = horizonDates(cfg, key, firstDate);
     const points = parsePoints(responses[key].data, h.label);
     if (!h.ensemble && cfg.cover && h.model === cfg.cover.anchor && !anchors) {

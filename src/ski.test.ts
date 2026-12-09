@@ -34,6 +34,7 @@ import {
   localStampMs,
   localTimeMs,
   metaUrl,
+  pageHorizonKeys,
   parseAvalanche,
   parseLifts,
   parsePoints,
@@ -1613,7 +1614,6 @@ test("otvorená stránka: obnova načíta lanovky znova z prehliadača, snehovú
   const answers = new Map<string, unknown>([
     [horizonUrl(cfg, "now", DAY), response(range("now").startDate, range("now").endDate)],
     [horizonUrl(cfg, "short", DAY), response(range("short").startDate, range("short").endDate)],
-    [horizonUrl(cfg, "long", DAY), response(range("long").startDate, range("long").endDate, () => ({}), cfg.horizons.long.expectedMembers)],
     [liftsUrl(cfg, BKK) as string, liftsFeed(Array(20).fill("open"), Array(30).fill("open"), "2027-01-15T11:30:00")],
     [liftsUrl(cfg, TURRACH) as string, liftsFeed(["open", "closed"], ["open"], "2027-01-15T11:31:00")],
     [liftsUrl(cfg, FALKERT) as string, { message: "Wartung" }],
@@ -1623,6 +1623,10 @@ test("otvorená stránka: obnova načíta lanovky znova z prehliadača, snehovú
   assert.equal(page.el("sk-status").hidden, true, String(page.el("sk-status").textContent));
   for (const r of cfg.resorts) assert.equal(page.calls.filter((u) => u === liftsUrl(cfg, r)).length, 1, r.id);
   assert.ok(!page.calls.includes(cfg.operations.snow.url), "prehľad snehu prehliadač nečíta");
+  // The ten-day ensemble is no longer drawn, so the page does not download it (step 11e).
+  assert.deepEqual(page.calls.filter((u) => u.includes("open-meteo.com") && !u.includes("/meta.json")).sort(), [horizonUrl(cfg, "now", DAY), horizonUrl(cfg, "short", DAY), levelsUrl(cfg, "short", DAY)].sort());
+  assert.ok(!page.calls.some((u) => u.startsWith("https://ensemble-api.open-meteo.com/")));
+  assert.equal(R * cfg.horizons.short.days, [...String(page.el("sk-main").innerHTML).matchAll(/<tbody class="sk-day/g)].length);
   const html = String(page.el("sk-main").innerHTML);
   const report = (index: number) => resortHtml(html, index).split("<h3>Stredisko hlási</h3>")[1].split("<h3>Predpoveď")[0];
   assert.match(report(0), /<b>20<\/b> z 20/);
@@ -1685,4 +1689,26 @@ test("stránka, webkamery: dva obrázky na stredisko podľa podmienok poskytovat
   const off = renderSkiPage({ ...snap, config: offCfg }).replace(/<script[\s\S]*?<\/script>/g, "");
   assert.doesNotMatch(off, /<h3>Webkamery<\/h3>|<img|foto-webcam|Obrázky webkamier/);
   assert.equal([...off.matchAll(/>Webkamera<\/a>/g)].length, R);
+});
+
+// ---------------------------------------------------------------------------
+// Cleaning up after the new interface (step 11e)
+// ---------------------------------------------------------------------------
+
+test("snímka bez výhľadu: horizont len pre log môže chýbať a stránka sa nakreslí rovnako; kreslený horizont chýbať nesmie", () => {
+  assert.deepEqual(pageHorizonKeys(cfg), ["now", "short"]);
+  assert.equal(cfg.horizons.long.logOnly, true);
+  const range = (key: HorizonKey) => requestDates(cfg, key, DAY);
+  const data = (key: HorizonKey, members = 1) => response(range(key).startDate, range(key).endDate, () => ({}), members);
+  const drawn = { now: { data: data("now"), meta: null }, short: { data: data("short"), meta: null } };
+  const full = buildSkiSnapshot({ ...drawn, long: { data: data("long", cfg.horizons.long.expectedMembers), meta: null } }, cfg, at(10));
+  const lean = buildSkiSnapshot(drawn, cfg, at(10));
+  assert.deepEqual(Object.keys(full.horizons), ["now", "short", "long"]);
+  assert.deepEqual(Object.keys(lean.horizons), ["now", "short"]);
+  assert.deepEqual(lean.horizons.now, full.horizons.now);
+  assert.deepEqual(lean.horizons.short, full.horizons.short);
+  const render = clientRender();
+  assert.equal(render.renderSki(lean, at(10)), render.renderSki(full, at(10)));
+  assert.equal(snapshotStale(lean, at(10) + 5 * 60_000, cfg.clientRefreshMinutes), false);
+  assert.throws(() => buildSkiSnapshot({ now: drawn.now, long: full && { data: data("long", cfg.horizons.long.expectedMembers), meta: null } }, cfg, at(10)));
 });
