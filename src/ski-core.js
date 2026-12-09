@@ -67,6 +67,7 @@ export const EXPECTED_UNITS = {
   snow_depth: "m",
   cloud_cover: "%",
   wind_speed_10m: "km/h",
+  visibility: "m",
 };
 
 export const HORIZON_KEYS = ["now", "short", "long"];
@@ -241,10 +242,12 @@ export function horizonUrl(cfg, key, firstDate) {
 /** The same request as the horizon makes, for any list of points (the prospective log asks for the
  * verification stations this way, so their numbers are produced exactly like the resorts'). With
  * `weather` a deterministic horizon also asks for what only the weather table reads: the cell's cloud
- * and wind, and the pressure levels when its own model carries them. */
+ * and wind, the visibility when the horizon is the one cfg.weather.visibility reads it from (step 13:
+ * ICON-D2 has none on Open-Meteo, IFS has), and the pressure levels when its own model carries them. */
 export function pointsUrl(cfg, key, firstDate, pts, weather = false) {
   const h = cfg.horizons[key];
-  const extra = weather && !h.ensemble ? [...WEATHER_VARS, ...(h.levels && !h.levels.model ? levelVars(h.levels.hPa) : [])] : [];
+  const vis = cfg.weather && cfg.weather.visibility && cfg.weather.visibility.horizon === key ? ["visibility"] : [];
+  const extra = weather && !h.ensemble ? [...WEATHER_VARS, ...vis, ...(h.levels && !h.levels.model ? levelVars(h.levels.hPa) : [])] : [];
   return openMeteoUrl(cfg, key, firstDate, pts, h.model, [...VARS, ...COVER_VARS, ...(h.ensemble ? [] : DET_EXTRA_VARS), ...extra]);
 }
 
@@ -364,6 +367,8 @@ export function parsePoints(json, what) {
         // Optional (the page's deterministic requests, step 11a): all null when the response lacks them.
         cloud: column(h, `cloud_cover${s}`, len),
         wind: column(h, `wind_speed_10m${s}`, len),
+        // Optional (the visibility horizon's page request, step 13; m): all null when the response lacks it.
+        visibility: column(h, `visibility${s}`, len),
       })),
     };
   });
@@ -951,7 +956,9 @@ function levelHour(member, i, lev, ms, elevation, cfg) {
     windKmh: levelWind !== null ? levelWind : surfaceWind,
     windFrom: levelWind !== null ? "level" : surfaceWind !== null ? "surface" : null,
   };
-  return { ...hour, sky: skyOf(hour, cfg) };
+  // In cloud whatever falls (the sky's "fog" only says so for a dry hour); null without the levels.
+  const inCloud = hour.levelCloudPct === null ? null : hour.levelCloudPct >= cfg.weather.inCloudPct;
+  return { ...hour, inCloud, sky: skyOf(hour, cfg) };
 }
 
 /** The model's snow depth (cm) at a station when the lifts open: the model's own value, or - with an
@@ -1033,12 +1040,13 @@ export function levelDay(point, lev, elevation, date, cfg, idx, anchorCm = null,
 
 /**
  * The hourly lines behind "now" at one station, for the stamps `timesMs`: temperature, the hour's
- * precipitation, wind at the station's height, the word for the sky, the snow of the 24 h before and
- * the model's own snow depth. A missing hour is null in every line.
+ * precipitation, wind at the station's height, the word for the sky, whether the station is in cloud
+ * (step 13; null without pressure levels), the snow of the 24 h before and the model's own snow depth.
+ * A missing hour is null in every line.
  */
 export function levelHours(point, lev, elevation, timesMs, cfg, idx) {
   const member = point.members[0];
-  const out = { tempC: [], precipMm: [], windKmh: [], sky: [], snow24Cm: [], depthCm: [] };
+  const out = { tempC: [], precipMm: [], windKmh: [], sky: [], inCloud: [], snow24Cm: [], depthCm: [] };
   for (const t of timesMs) {
     const i = idx.get(t);
     const h = i === undefined ? null : levelHour(member, i, lev, t, elevation, cfg);
@@ -1046,6 +1054,7 @@ export function levelHours(point, lev, elevation, timesMs, cfg, idx) {
     out.precipMm.push(h ? oneDecimal(h.precipMm) : null);
     out.windKmh.push(h ? wholeNumber(h.windKmh) : null);
     out.sky.push(h ? h.sky : null);
+    out.inCloud.push(h ? h.inCloud : null);
     let snow = 0;
     for (const u of stamps(t - 24 * HOUR_MS, t)) {
       const j = idx.get(u);
@@ -1116,6 +1125,50 @@ export function avalancheAt(entry, elevationM, cfg) {
   return level === null ? null : { level, earlier: split ? earlier : null, later: split ? later : null };
 }
 
+/**
+ * The visibility at the top station in one hour (step 13), as a level and its cause, from that hour's
+ * `inCloud`, `precipMm` and `tempC` at the top and the visibility model's `visibilityM` (each
+ * null or undefined when missing). The tile "now" (visibilityAt) and the lift-hours strip (step 13b)
+ * both ask here, so the two never disagree. From the worst down:
+ * - "poor": the station is in cloud (the first horizon's pressure levels, cfg.weather.inCloudPct) -
+ *   "cloud"; snow of at least `heavySnowCmH` an hour at the top - "heavySnow"; the visibility model's
+ *   value under `poorM` - "fog";
+ * - "reduced": lighter snow at the top (a wet hour by cfg.weather.precipMinMm) - "snow"; the model's
+ *   value under `reducedM` - "haze";
+ * - "good": none of that, with every input known.
+ * The visibility model (IFS, `visibilityM`) gives one value for its 9 km cell whatever the
+ * station's height, so the station's own cloud comes first. A missing input that could have changed
+ * the answer makes the level null - never "good" by default. Rain does not lower it here; the model's
+ * value carries what rain does.
+ *
+ * @returns {{ level: "good" | "reduced" | "poor" | null, cause: "cloud" | "heavySnow" | "fog" | "snow" | "haze" | null }}
+ */
+export function visibilityOf(hour, cfg) {
+  const v = cfg.weather.visibility;
+  const none = { level: null, cause: null };
+  if (!v || !hour) return none;
+  const known = (x) => x !== null && x !== undefined;
+  const inCloud = hour.inCloud;
+  const p = hour.precipMm;
+  const t = hour.tempC;
+  const snowH = known(p) && known(t) ? round3(snowCm(p, t, cfg.rules)) : null;
+  const snowing = known(snowH) && p >= cfg.weather.precipMinMm && snowH > 0;
+  const m = hour.visibilityM;
+  if (inCloud === true) return { level: "poor", cause: "cloud" };
+  if (snowing && snowH >= v.heavySnowCmH) return { level: "poor", cause: "heavySnow" };
+  if (known(m) && m < v.poorM) return { level: "poor", cause: "fog" };
+  if (snowing) return { level: "reduced", cause: "snow" };
+  if (known(m) && m < v.reducedM) return { level: "reduced", cause: "haze" };
+  return inCloud === false && known(snowH) && known(m) ? { level: "good", cause: null } : none;
+}
+
+/** visibilityOf for hour `i` of the lines behind "now" (`entry.current`). */
+export function visibilityAt(cur, i, cfg) {
+  const top = cur && cur.levels ? cur.levels.top : null;
+  if (!top || i < 0 || i >= cur.timesMs.length) return { level: null, cause: null };
+  return visibilityOf({ inCloud: top.inCloud ? top.inCloud[i] : null, precipMm: top.precipMm[i], tempC: top.tempC[i], visibilityM: cur.visibilityM ? cur.visibilityM[i] : null }, cfg);
+}
+
 // ---------------------------------------------------------------------------
 // Horizons
 // ---------------------------------------------------------------------------
@@ -1133,11 +1186,13 @@ function resortPoints(points, cfg, r) {
  * it. That holds the first lift day with the night before it and - for a page read after those lifts
  * have closed, until it has a new snapshot - the next day with its night. Temperature at the top and
  * at the base, the wind at the top station's height, the cell's gust and precipitation at the top,
- * and what of that precipitation is snow at the top (snowCm). A missing value is null in its line.
+ * and what of that precipitation is snow at the top (snowCm); since step 13b whether the top station
+ * is in cloud (`topInCloud`, as in levelHour) - and, added by addVisibility, the visibility model's
+ * `visibilityM`. A missing value is null in its line.
  */
 function liftLines(stations, cfg, firstDate) {
   const { top, base } = stations;
-  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [] };
+  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [], topInCloud: [] };
   if (!top || !base) return out;
   const tm = top.point.members[0];
   const bm = base.point.members[0];
@@ -1155,6 +1210,7 @@ function liftLines(stations, cfg, firstDate) {
     out.gustKmh.push(wholeNumber(tm.gust[i]));
     out.precipMm.push(oneDecimal(h.precipMm));
     out.snowCm.push(h.precipMm === null || h.tempC === null ? null : round3(snowCm(h.precipMm, h.tempC, cfg.rules)));
+    out.topInCloud.push(h.inCloud);
   }
   return out;
 }
@@ -1538,10 +1594,38 @@ export function buildOperations(cfg, status, snow, earlier = null) {
  * `current` on the first horizon's resorts (the hourly lines behind "now"), `levelsFrom` on horizons;
  * the short horizon reaches five days. 8 (9 Dec 2026): `operations` (what the resorts report: open
  * lifts and pistes, snow depth of the snow report; or null). 9 (9 Dec 2026): `liftHourly` on the first
- * horizon's resorts (the hourly lines behind the lift-hours charts and the night's snow). */
-export const SKI_SNAPSHOT_VERSION = 9;
+ * horizon's resorts (the hourly lines behind the lift-hours charts and the night's snow). 10 (9 Dec 2026):
+ * `inCloud` in the hourly lines behind "now" and `visibilityM` beside them (the visibility, step 13).
+ * 11 (9 Dec 2026): `topInCloud` and `visibilityM` in `liftHourly` (the lift-hours visibility strip, step 13b). */
+export const SKI_SNAPSHOT_VERSION = 11;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
+
+/**
+ * The visibility behind "now" (step 13) and the lift-hours charts (step 13b): the first horizon's
+ * model has none, so the lines behind "now" and `liftHourly` get `visibilityM` - the value of the
+ * horizon named in cfg.weather.visibility at each of their stamps, from the cell of the resort's top
+ * station, in whole metres; null where that horizon has no value.
+ */
+function addVisibility(horizons, parsed, cfg) {
+  const vis = cfg.weather.visibility;
+  const first = horizons[HORIZON_KEYS[0]];
+  const pts = vis ? parsed[vis.horizon] : null;
+  if (!first || !pts) return;
+  first.resorts.forEach((entry, r) => {
+    if (!entry.current) return;
+    const top = pts[2 * r];
+    const idx = top ? indexByTime(top.timesMs) : new Map();
+    const line = top ? top.members[0].visibility : null;
+    const at = (timesMs) =>
+      timesMs.map((t) => {
+        const i = idx.get(t);
+        return i === undefined || !line ? null : wholeNumber(line[i]);
+      });
+    entry.current.visibilityM = at(entry.current.timesMs);
+    if (entry.liftHourly) entry.liftHourly.visibilityM = at(entry.liftHourly.timesMs);
+  });
+}
 
 /**
  * Everything the page draws and the season log records, derived once by whoever has the raw
@@ -1564,12 +1648,15 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
   let anchors = null;
   /** The same per station, for the weather table's snow depth. */
   let depths = null;
+  /** Each horizon's parsed points, for the visibility line read from another horizon (step 13). */
+  const parsed = {};
   for (const key of HORIZON_KEYS) {
     const h = cfg.horizons[key];
     // A horizon kept only for the log may be absent: the open page does not fetch it.
     if (h.logOnly && !responses[key]) continue;
     const dates = horizonDates(cfg, key, firstDate);
     const points = parsePoints(responses[key].data, h.label);
+    parsed[key] = points;
     if (!h.ensemble && cfg.cover && h.model === cfg.cover.anchor && !anchors) {
       anchors = coverAnchors(points, cfg, firstDate);
       depths = depthAnchors(points, cfg, firstDate);
@@ -1618,6 +1705,7 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
       resorts,
     };
   }
+  addVisibility(horizons, parsed, cfg);
   return { version: SKI_SNAPSHOT_VERSION, fetchedAtMs, firstDate, config: cfg, horizons, avalanche, operations };
 }
 

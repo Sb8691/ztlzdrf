@@ -210,6 +210,14 @@ export const SKI_CONFIG = {
     fogHours: 4,
     currentHours: 12,
     treelineM: 1900,
+    /**
+     * The visibility at the top station in "Počasie" (step 13, 9 Dec 2026; visibilityAt in the core):
+     * poor in cloud, from `heavySnowCmH` of snow an hour (1 mm of water) or under `poorM`; reduced in
+     * lighter snow or under `reducedM`; else good. The metres come from the `horizon` whose model has
+     * a visibility on Open-Meteo (IFS 9 km; ICON-D2 has none, verified 9 Dec 2026). 1 km and 5 km are
+     * the meteorological limits of fog and mist. Display thresholds, not verified against measurements.
+     */
+    visibility: { horizon: "short", poorM: 1000, reducedM: 5000, heavySnowCmH: 0.7 },
   },
   /** A generator run reuses a snapshot younger than this instead of re-fetching. */
   serverMinRefreshMinutes: 20,

@@ -36,18 +36,29 @@ const STYLES = `
   color-scheme: light;
   --page: #f7f7f5; --surface: #ffffff; --text: #1d2125; --muted: #5e6871;
   --hairline: #e3e5e4; --grid: #ebedec; --accent: #2f6fb0;
-  --top: #2a78d6; --base: #eb6834; --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
-  --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2; --rain: #009b7d;
+  --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
+  --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
+  /* One colour, one meaning, in every chart (step 13c): blue is the top station, plum the base (apart
+     from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), new snow a
+     lighter blue, rain blue-green, the gusts a see-through blue over the mean wind. */
+  --top: #2a78d6; --base: #934a85; --snow: #6aabf1; --rain: #009b7d; --gust: rgba(42, 120, 214, 0.16);
+  /* Warning only: amber for "watch out", the darker orange for "bad" - gusts over the day rules'
+     limits, reduced and poor visibility; the tiles' warning background and text. */
+  --warn-1: #f3d9a8; --warn-2: #dc8f2e; --warn-2-text: #1d2125;
   --warn-bg: #fdf3e7; --warn-text: #7a4a12;
+  --vis-good: #e8ecea;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --page: #14171a; --surface: #1c2024; --text: #e8eaec; --muted: #9aa4ad;
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
-    --top: #3987e5; --base: #d95926; --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
-    --sun: #e8b33a; --on-accent: #10151a; --band: #23282d; --rain: #00a888;
+    --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
+    --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
+    --top: #3987e5; --base: #a95f9b; --snow: #7ab4f0; --rain: #00a888; --gust: rgba(57, 135, 229, 0.24);
+    --warn-1: #5a4626; --warn-2: #c98330; --warn-2-text: #14171a;
     --warn-bg: #33291a; --warn-text: #e8c489;
+    --vis-good: #2a3036;
   }
 }
 * { box-sizing: border-box; }
@@ -117,8 +128,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-facts dd { margin: 1px 0 0; font-size: 1.02rem; font-weight: 620; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sk-facts dd small { display: block; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 .sk-facts dd .sk-none { font-weight: 400; }
-.sk-facts .sk-warm { background: var(--warn-bg); border-color: transparent; }
-.sk-facts .sk-warm dt, .sk-facts .sk-warm dd, .sk-facts .sk-warm dd small { color: var(--warn-text); }
+.sk-facts .sk-warm, .sk-facts .sk-poor { background: var(--warn-bg); border-color: transparent; }
+.sk-facts .sk-warm dt, .sk-facts .sk-warm dd, .sk-facts .sk-warm dd small,
+.sk-facts .sk-poor dt, .sk-facts .sk-poor dd, .sk-facts .sk-poor dd small { color: var(--warn-text); }
 .sk-lvword { font-size: 0.9rem; font-weight: 550; }
 .sk-lvat { display: inline-block; margin-right: 8px; font-size: 0.86rem; font-weight: 400; white-space: nowrap; }
 @media (min-width: 440px) {
@@ -126,11 +138,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
   .sk-facts > div:last-child:nth-child(odd) { grid-column: auto; }
   .sk-facts > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
   .sk-facts > div:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
-}
-@media (min-width: 640px) and (max-width: 859px) {
-  /* The avalanche tile carries a line of words under its badge: it gets more room than the others. */
-  .sk-facts { grid-template-columns: repeat(4, 1fr) 1.7fr; }
-  .sk-facts > div:last-child:nth-child(n) { grid-column: auto; }
 }
 .sk-sub { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; margin: 16px 0 2px; font-size: 0.92rem; font-weight: 620; }
 .sk-sub small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
@@ -187,6 +194,8 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-legend i.sk-top { height: 3px; vertical-align: middle; background: var(--top); }
 .sk-legend i.sk-base { height: 3px; vertical-align: middle; background: var(--base); }
 .sk-legend i.sk-liftkey { background: var(--lift); border: 1px solid var(--hairline); }
+.sk-legend i.sk-snowkey { background: var(--snow); }
+.sk-legend i.sk-rainkey { background: var(--rain); }
 
 details { margin: 10px 0 0; }
 summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
@@ -194,6 +203,8 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-svg { display: block; width: 100%; max-width: 560px; height: auto; }
 .sk-ptitle { fill: var(--text); font-size: 10px; font-weight: 600; }
 .sk-tick, .sk-reflabel { fill: var(--muted); font-size: 9px; }
+/* A limit's name stays readable where it crosses a fill or a line. */
+.sk-reflabel { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 /* Not "sk-grid": that is the element around the resorts, and a stroke set there is inherited by
    every text and shape of every chart inside it. */
 .sk-gridline { stroke: var(--grid); stroke-width: 1; }
@@ -203,13 +214,31 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
 .sk-line.sk-base { stroke: var(--base); }
-.sk-bar.sk-top, .sk-bar.sk-snow { fill: var(--top); }
+.sk-bar.sk-snow { fill: var(--snow); }
 .sk-bar.sk-rain { fill: var(--rain); }
-.sk-line.sk-mean { stroke: var(--top); stroke-width: 1.5; stroke-dasharray: 2 3.5; }
+/* Wind (step 13c): the mean wind the main line, the gusts a band over it with a thin top edge. */
+.sk-line.sk-mean { stroke: var(--top); }
+.sk-line.sk-gust { stroke: var(--top); stroke-width: 1; }
+.sk-band.sk-gust { fill: var(--gust); }
+.sk-band.sk-warn1 { fill: var(--warn-1); }
+.sk-band.sk-warn2 { fill: var(--warn-2); }
 .sk-ref.sk-zero { stroke: var(--text); stroke-opacity: 0.6; stroke-dasharray: none; }
 .sk-nowline { stroke: var(--text); stroke-width: 1; }
 .sk-nowlabel { fill: var(--text); font-size: 9px; font-weight: 600; }
 .sk-endlabel { fill: var(--text); font-size: 9px; }
+.sk-endlabel.sk-strong { font-weight: 650; }
+.sk-endlabel.sk-soft { fill: var(--muted); font-size: 8px; }
+/* The visibility strip (step 13b): one hue darkening with the level, the word always in the span or named in the title row. */
+.sk-vspan.sk-v-good, .sk-vplate.sk-v-good { fill: var(--vis-good); }
+.sk-vspan.sk-v-reduced, .sk-vplate.sk-v-reduced { fill: var(--warn-1); }
+.sk-vspan.sk-v-poor, .sk-vplate.sk-v-poor { fill: var(--warn-2); }
+.sk-vspan.sk-v-none { fill: transparent; stroke: var(--hairline); stroke-dasharray: 3 2; }
+.sk-vplate.sk-v-none { fill: var(--surface); }
+.sk-vword { fill: var(--text); font-size: 9px; }
+.sk-vword.sk-v-poor { fill: var(--warn-2-text); font-weight: 600; }
+/* Pointing at a word or the "now" line in the strip reaches the span under it, which names itself. */
+.sk-vplate, .sk-vword, .sk-nowline { pointer-events: none; }
+.sk-vword.sk-v-none { fill: var(--muted); font-style: italic; }
 .sk-hit { fill: transparent; }
 .sk-hit:hover { fill: var(--lift); }
 
