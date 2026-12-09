@@ -130,6 +130,11 @@ html { scroll-behavior: smooth; }
 
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
 .sk-ava { margin: 8px 0 0; font-size: 0.84rem; color: var(--muted); }
+.sk-rep th { width: 46%; font-weight: 400; color: var(--muted); }
+.sk-rep tr:first-child th, .sk-rep tr:first-child td { border-top: 0; }
+.sk-rep td { font-variant-numeric: tabular-nums; }
+.sk-rep td small { display: block; font-size: 0.78rem; color: var(--muted); }
+.sk-src { margin: 4px 0 0; font-size: 0.78rem; color: var(--muted); }
 /* EAWS danger-scale colours; the number is always in the badge, never colour alone. */
 .sk-lvl { display: inline-block; min-width: 1.5em; padding: 0 5px; border-radius: 4px; text-align: center; font-weight: 700; line-height: 1.35; color: #1d2125; }
 .sk-lvl1 { background: #ccff66; }
@@ -179,6 +184,7 @@ interface SnapshotLike {
   config: {
     resorts: { name: string }[];
     avalanche?: { provider: { name: string; url: string }; site: { name: string; url: string }; licence: string };
+    operations?: { lifts: { enabled: boolean; name: string; home: string }; snow: { enabled: boolean; name: string; url: string } };
   };
 }
 
@@ -194,6 +200,14 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
   const names = snapshot.config.resorts.map((r) => r.name).join(", ");
   const ava = snapshot.config.avalanche;
   const avalancheCredit = ava ? `\n  <p>Lavínové nebezpečenstvo: ${link(ava.provider.url, ava.provider.name)} v spoločnej správe ${link(ava.site.url, ava.site.name)} (${esc(ava.licence)}).</p>` : "";
+  const ops = snapshot.config.operations;
+  const opsParts = ops
+    ? [
+        ops.lifts.enabled ? `lanovky a zjazdovky z interaktívnych máp stredísk (${link(ops.lifts.home, ops.lifts.name)})` : "",
+        ops.snow.enabled ? `výška snehu zo snehových správ stredísk (${link(ops.snow.url, ops.snow.name)})` : "",
+      ].filter(Boolean)
+    : [];
+  const operationsCredit = opsParts.length ? `\n  <p>Hlásenia stredísk: ${opsParts.join("; ")}. Údaje patria strediskám a týmto zdrojom.</p>` : "";
   // Escaping "<" keeps any string value from ending the JSON block early.
   const json = JSON.stringify(snapshot).replace(/</g, "\\u003c");
 
@@ -218,7 +232,7 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <footer>
   <p>Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke. Pred cestou pozrite snehovú správu a webkameru.</p>
   <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2 a ECMWF IFS).</p>
-  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}
+  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}${operationsCredit}
 </footer>
 </div>
 <script type="application/json" id="sk-snapshot">${json}</script>

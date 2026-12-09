@@ -22,6 +22,10 @@
  * polygons carry start and end dates). Turracher Höhe's valley station is already in Styria
  * (AT-06-18, a different service on a different platform); the page follows the top station.
  *
+ * `operations` names the resort in the two sources of step 11c (9 Dec 2026): its path at
+ * winter.intermaps.com (lifts and pistes) and its id in Kärnten Werbung's snow report overview (null
+ * for Falkert, which the overview does not list).
+ *
  * `mid` is the third height of the weather table (step 11a, 9 Dec 2026): a real station between the
  * two where the lifts have one (the Kaiserburgbahn's middle station; the Kornockbahn's valley station
  * on the pass), else the midpoint of the main lift's line (Falkertlift, Kruckenlift). Positions from
@@ -48,6 +52,7 @@ export const SKI_RESORTS = [
     season: { opens: "12-05", closes: "04-06" },
     /** Nockberge Süd */
     avalancheRegion: "AT-02-04-02",
+    operations: { intermaps: "bad_kleinkirchheim", kaerntenId: 45 as number | null },
   },
   {
     id: "falkert",
@@ -63,6 +68,7 @@ export const SKI_RESORTS = [
     season: { opens: "12-13", closes: "04-06" },
     /** Nockberge Mitte */
     avalancheRegion: "AT-02-04-01",
+    operations: { intermaps: "falkert", kaerntenId: null as number | null },
   },
   {
     id: "turracher-hoehe",
@@ -78,6 +84,7 @@ export const SKI_RESORTS = [
     season: { opens: "11-22", closes: "04-26" },
     /** Nockberge Mitte (Kornock); the Turrachbahn valley station is in Styria's AT-06-18 */
     avalancheRegion: "AT-02-04-01",
+    operations: { intermaps: "turracher_hoehe", kaerntenId: 152 as number | null },
   },
   {
     id: "hochrindl",
@@ -93,6 +100,7 @@ export const SKI_RESORTS = [
     season: { opens: "12-06", closes: "03-15" },
     /** Gurktaler Alpen Süd */
     avalancheRegion: "AT-02-05-02",
+    operations: { intermaps: "hochrindl", kaerntenId: 318 as number | null },
   },
 ];
 
@@ -192,6 +200,35 @@ export const SKI_CONFIG = {
    * covering the next day from 17:00 to 17:00, an 08:00 update replacing the same file. The service's
    * own site has no machine-readable feed. Verified 2026-10-16; the 2025/26 files run 28 Nov - 1 May.
    */
+  /**
+   * What the resorts themselves report (step 11c, METODIKA §4.10): open lifts and pistes from the
+   * interactive piste maps intermaps runs for all four resorts (JSON, CORS open), and the snow depth of
+   * the resorts' snow reports from Kärnten Werbung's overview (HTML, no CORS: the generator only).
+   * Neither source publishes a licence for reuse; the owner chose them on 9 Dec 2026 with the source
+   * named and linked on the page and a written request for consent sent to both. `enabled: false`
+   * takes a source off the page and stops every request to it - the switch for a refusal.
+   * Both sources stamp a report with the local time the resort last changed it, not with the time it
+   * was last confirmed (9 Dec 2026: Bad Kleinkirchheim's lift status dated the day before while its
+   * snow report was from that morning), so an old stamp does not mean a wrong state and the page shows
+   * every report with its stamp instead of hiding old ones.
+   */
+  operations: {
+    lifts: {
+      enabled: true,
+      /** Also fetched by the open page on a refresh (the feed allows any origin). */
+      browser: true,
+      name: "intermaps",
+      home: "https://www.intermaps.com/",
+      /** `{id}` is the resort's `operations.intermaps`. */
+      url: "https://winter.intermaps.com/{id}/data?lang=de",
+      site: "https://winter.intermaps.com/{id}",
+    },
+    snow: {
+      enabled: true,
+      name: "Kärnten Werbung",
+      url: "https://www.kaernten.at/service/wetter/schneeberichte",
+    },
+  },
   avalanche: {
     /** `${base}/${date}/${date}_${set}_${lang}_CAAMLv6.json` */
     base: "https://static.avalanche.report/bulletins",

@@ -10,11 +10,12 @@ Definície, dáta, overenie a všetky čísla sú v [METODIKA.md](METODIKA.md).
 
 ## Čo stránka ukazuje
 
-Pri každom stredisku jeden blok (od kroku 11b, 9. 12. 2026):
+Pri každom stredisku jeden blok (od krokov 11b a 11c, 9. 12. 2026):
 
 | Časť | Model (cez [Open-Meteo](https://open-meteo.com/)) | Čo ukazuje |
 |---|---|---|
 | Teraz | DWD ICON-D2 2,2 km | tabuľka dole / stred / hore (s výškou stanice): teplota, obloha, zrážky za hodinu, nový sneh za 24 h, sneh podľa modelu, vietor, nárazy a lavínový stupeň 1–5 podľa výšky; pod ňou veta z lavínovej správy |
+| Stredisko hlási | intermaps, Kärnten Werbung (nie model) | lanovky a vleky v prevádzke a otvorené zjazdovky (počet z počtu), výška snehu hore a dole zo snehovej správy, posledné sneženie; pri každom zdroj s odkazom a čas, kedy to stredisko naposledy zmenilo |
 | Predpoveď na 3 alebo 5 dní | prvý deň ICON-D2, ďalšie ECMWF IFS 9 km | deň v riadku, dole / stred / hore v stĺpcoch: obloha, teplota od–do, vietor, **nový sneh** do rána, dážď alebo sneh cez deň (od 0,5 mm), pokrývka podľa modelu; pri dni nárazy, slnko a šanca na prašan s **POWDER ALERT** |
 | Hodinový priebeh | IFS | rozbaľovací graf na 5 dní (teplota hore a dole, sneh, nárazy) |
 | Odkazy | – | snehová správa, webkamera a lavínová správa strediska |
@@ -23,8 +24,9 @@ Pri každom stredisku jeden blok (od kroku 11b, 9. 12. 2026):
 je. Prvý deň predpovede je dnešok, kým lanovky bežia (9:00–16:00), potom zajtrajšok. Prepínač 3 dni /
 5 dní funguje aj bez JavaScriptu. Pruhy dobré / ujde / zlé, „Bez snehu“ a 10-dňový výhľad zo stránky
 odišli (rozhodnutie majiteľa 9. 12. 2026); ich výpočet beží ďalej a ukladá sa do logu sezóny, aby sa dal
-v máji 2027 overiť. Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – na to sú
-zatiaľ odkazy pri každom stredisku; otvorené lanovky a zjazdovky (11c) a webkamery (11d) sú ďalšie kroky.
+v máji 2027 overiť. Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – to hovorí
+časť „Stredisko hlási“ (len aktuálny stav, na ďalšie dni sa prevádzka predpovedať nedá) a odkazy pri
+každom stredisku. Webkamery (11d) sú ďalší krok.
 
 ## Ako sa počíta
 
@@ -68,7 +70,13 @@ konfigurácie uloženej v snímke.
 | [eHYD](https://ehyd.gv.at/) | merania na kalibráciu (do 2023) | CC BY 4.0, „Datenquelle: ehyd.gv.at“ | pätička |
 | LWD Kärnten cez [avalanche.report](https://avalanche.report/) | lavínový stupeň (CAAML v6) | CC BY 4.0 | pätička |
 | LWD Kärnten, staničné súbory SMET | merania Turracherhöhe a Falkert na kalibráciu | bez zverejnenej licencie, majiteľ požiadal o súhlas 16. 10. 2026 | neuvádza sa |
+| [intermaps](https://www.intermaps.com/) – interaktívne mapy stredísk (`winter.intermaps.com/<stredisko>/data`) | otvorené lanovky a zjazdovky | bez zverejnenej licencie, robots.txt cestu zakazuje; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na mapu) a pätička |
+| [Kärnten Werbung](https://www.kaernten.at/service/wetter/schneeberichte) – prehľad snehových správ | výška snehu hore a dole, posledné sneženie | podmienky webu žiadajú písomný súhlas; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na prehľad) a pätička |
 | OpenStreetMap | súradnice staníc lanoviek | ODbL | – |
+
+Oba zdroje hlásení stredísk sa dajú vypnúť jedným riadkom (`operations.lifts.enabled` /
+`operations.snow.enabled` v `src/config.ts`): časť zmizne zo stránky a prestanú aj požiadavky. Ich
+odpovede sa do gitu neukladajú, v snímke sú len počty a výšky.
 
 Surové súbory LWD nie sú v gite (`~/.cache/ztlzdrf/lwd-ktn/`). Odvodené súhrny z nich (počty búrok,
 skóre podľa staníc) v `data/` sú; majiteľ požiadal LWD o súhlas aj s ich použitím.
@@ -79,13 +87,15 @@ GitHub Pages servuje statické súbory, server tu nie je. `docs/index.html` nesi
 ktorý ju vypočítal a nakreslí:
 
 ```
-Open-Meteo ───────┐                              ┌─> docs/data/ski.json   (snímka, verzia 7)
-                  ├─> src/ski.ts (CI 3× denne) ──┼─> docs/index.html      (predkreslená stránka + kód)
-avalanche.report ─┘                              └─> data/prospective/<sezóna>.jsonl (log na overenie)
+Open-Meteo ───────┐                              ┌─> docs/data/ski.json   (snímka, verzia 8)
+avalanche.report ─┼─> src/ski.ts (CI 3× denne) ──┼─> docs/index.html      (predkreslená stránka + kód)
+intermaps ────────┤                              └─> data/prospective/<sezóna>.jsonl (log na overenie)
+kaernten.at ──────┘
 
 prehliadač: tlačidlo „Obnoviť predpoveď“, alebo sám (pri otvorení, návrate na stránku a každú minútu),
 keď sú dáta staršie ako 60 min, keď sa po 16:00 zmení najbližší lyžiarsky deň alebo keď skončí platnosť
-lavínovej správy → ten istý výpočet znova
+lavínovej správy → ten istý výpočet znova; lanovky a zjazdovky číta z intermaps znova, snehovú správu
+(kaernten.at nepovoľuje čítanie z cudzej stránky) nechá, ako ju načítal generátor
 ```
 
 - `src/ski-core.js` – **celý výpočet**, čisté ESM bez importov. Beží v Node (generátor, testy) a ten
@@ -96,6 +106,8 @@ lavínovej správy → ten istý výpočet znova
 - `src/ski.ts` – generátor: stiahne tri horizonty a lavínovú správu, uloží snímku, zapíše stránku.
   Snímku mladšiu ako 20 min použije znova (ak sa medzitým nezmenil najbližší deň); keď sťahovanie zlyhá,
   publikuje poslednú platnú.
+- `src/operations.ts` – čo hlásia strediská (krok 11c): jedna požiadavka na stredisko na intermaps a
+  jedna na prehľad snehových správ, každá len raz; čo zlyhá, ostane zo staršej snímky.
 - `src/prospective.ts` – pri každom čerstvom stiahnutí pripíše riadok do sezónneho logu predpovedí.
 - `src/config.ts` – strediská (stanice, odkazy, sezóna, lavínový región), horizonty, pravidlá, zdroje.
   `src/*-model.ts` sú kópie `data/*/…-model.json`, z ktorých ich vyrábajú offline skripty.
@@ -171,7 +183,7 @@ dátumom sú v METODIKA §2.
 | 9 – lavínový stupeň | 16. 10. 2026 | stupeň EAWS regiónu hornej stanice na karte najbližšieho dňa | §4.8 |
 | 10 – review a opravy | 23.–24. 10. 2026 | review kódu, skriptov, dokumentácie a CI; 10a jeden README (TODO.md zlúčené), opravy METODIKA; 10b stránka a log: platná lavínová správa, obnova otvorenej stránky, časové limity, log bez straty riadku; 10c CI: akcie v7, limit 20 min, ručný beh mimo sezóny mimo logu; 10d čísla: BSS brány pokrývky 0,31 namiesto 0,46 (klimatológia z dlhých radov), backtest na úplnom archíve ICON-D2 s orezaným ΔHS, krivky bez zmeny | §2, §4.7, §4.8, §5.1, §5.2, §5.5 |
 
-| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). **11b hotový:** blok na stredisko – tabuľka „Teraz“ (dole / stred / hore) a predpoveď s dňami v riadkoch a prepínačom 3 / 5 dní, POWDER ALERT pri dni a nad tabuľkami, lavínový stupeň podľa výšky; pruhy, „Bez snehu“ a 10-dňový výhľad zo stránky preč (počítajú sa ďalej do logu); mokrá hodina od 0,2 mm. Čaká: 11c prevádzka a snehová správa, 11d webkamery, 11e upratanie | §2, §4.9 |
+| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). **11b hotový:** blok na stredisko – tabuľka „Teraz“ (dole / stred / hore) a predpoveď s dňami v riadkoch a prepínačom 3 / 5 dní, POWDER ALERT pri dni a nad tabuľkami, lavínový stupeň podľa výšky; pruhy, „Bez snehu“ a 10-dňový výhľad zo stránky preč (počítajú sa ďalej do logu); mokrá hodina od 0,2 mm. **11c hotový:** časť „Stredisko hlási“ – lanovky a zjazdovky z intermaps (číta ich aj prehliadač pri obnove), výška snehu z prehľadu Kärnten Werbung (len generátor); zdroj a čas zmeny pri každom, vypínač na zdroj, snímka v8. Čaká: 11d webkamery, 11e upratanie | §2, §4.9, §4.10 |
 
 ## Sezóna 2026/27
 
@@ -206,10 +218,10 @@ dátumom sú v METODIKA §2.
 
 **Čaká na majiteľa:**
 
-- **Zdroj prevádzky stredísk (krok 11c)** – otvorené lanovky, zjazdovky a výška snehu zo snehovej správy.
-  Bergfex sa automaticky čítať nedá (403, ochrana proti robotom). Možnosti a ich podmienky sú v METODIKA
-  §4.9: intermaps (lanovky a zjazdovky, všetky štyri strediská), kaernten.at (výška snehu), alebo len odkazy,
-  kým nepríde písomný súhlas.
+- **Súhlas intermaps a Kärnten Werbung (krok 11c)** – stránka od 9. 12. 2026 ukazuje ich údaje so zdrojom
+  a odkazom, ale ani jeden zdroj nemá zverejnené povolenie (METODIKA §4.10). Poslať obe žiadosti o súhlas
+  (texty pripravil Fable 9. 12. 2026) a zapísať sem odpoveď; pri odmietnutí alebo na požiadanie vypnúť
+  zdroj v `src/config.ts` (`operations.lifts.enabled` / `operations.snow.enabled`).
 
 - **LWD Kärnten** – odpoveď na žiadosť zo 16. 10. 2026 (staničné dáta Turracherhöhe 2900265 a Falkert
   2900240 a odvodené čísla v `data/`; Abteilung 3, abt3.katastrophenschutz@ktn.gv.at). Dovtedy sa surové

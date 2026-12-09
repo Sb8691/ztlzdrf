@@ -34,6 +34,7 @@ sú po anglicky, tento dokument po slovensky. Dátumy sú absolútne.
 | Dátum | Rozhodnutie / predpoklad | Kto |
 |---|---|---|
 | 9. 12. 2026 | Krok 11 (nové rozhranie): pri každom stredisku počasie dole / v strede / hore (teplota, obloha, zrážky, výška snehu, vietor, lavínový stupeň) teraz a na 3 a 5 dní, k tomu predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera. Rozhodnutia: z doterajšieho obsahu ostáva na stránke len POWDER ALERT (pruhy dobré / ujde / zlé a 10-dňový výhľad zo stránky preč, výpočet a log bežia ďalej); predpoveď ako tabuľka s dňami v riadkoch; webkamery ako obrázky, kde to prevádzkovateľ povoľuje (foto-webcam.eu), inak odkaz; zdroj prevádzky stredísk zatiaľ nerozhodnutý (Bergfex sa automaticky čítať nedá, §4.9) | majiteľ |
+| 9. 12. 2026 | Krok 11c (hlásenia stredísk): majiteľ vybral intermaps (lanovky a zjazdovky) a prehľad snehových správ Kärnten Werbung (výška snehu) so zdrojom uvedeným na stránke; žiadosti o súhlas obom pošle majiteľ. Bergfex sa nepoužije (ochrana proti robotom sa neobchádza). Rátajú sa všetky položky mapy (aj vleky, pásy a lyžiarske trasy), stav „neznámy“ nie je „zatvorené“; hlásenie sa ukazuje vždy s časom poslednej zmeny a neskrýva sa podľa veku, lebo čas je čas zmeny, nie potvrdenia; prehliadač číta len intermaps (CORS), snehovú správu len generátor; kilometre zjazdoviek sa neukazujú (dĺžky v mape chýbajú); značka „v prevádzke / mimo prevádzky“ z prehľadu sa nepreberá (význam neoverený) | majiteľ (zdroj), Fable (zobrazenie) |
 | 9. 12. 2026 | Krok 11b (rozhranie): blok na stredisko – „Teraz“ (riadky veličiny, stĺpce dole / stred / hore) a predpoveď s dňami v riadkoch, prepínač 3 / 5 dní bez JavaScriptu; prvý deň z ICON-D2, ďalšie z IFS; POWDER ALERT ostáva (značka pri dni a veta nad tabuľkami), šanca pod prahom značky len číslom od 5 %; pruhy, „Bez snehu“ a 10-dňový výhľad sa nekreslia, výpočet a log bežia ďalej; mokrá hodina zdvihnutá z 0,1 na 0,2 mm (dve hodiny po 0,1 mm nazývali deň „prší“) a zrážky cez deň sa v bunke píšu od 0,5 mm – obe sú voľby zobrazenia, nie koeficienty modelu, log ich neobsahuje; lavínový riadok nezávisí od toho, či prišlo počasie pre danú výšku; hodinový graf ostal (rozbaľovací), majiteľ rozhodne, či ho chce | Fable (rozloženie vybral majiteľ 9. 12.) |
 | 9. 12. 2026 | Krok 11a (dáta): tretia, stredná stanica strediska (skutočná medzistanica, inak stred trate hlavného vleku); horizont `short` 5 dní (IFS, zákon prašanu platí do 131 h); vietor a „v oblaku“ vo výške stanice z tlakových hladín (ICON-D2 vlastné, IFS z produktu 0,25°) – neoverený odhad; prahy oblohy (mokrá hodina od 0,1 mm, v oblaku od 80 %, deň po zrážkach od 2 mokrých hodín, po oblaku od 4) a hranica lesa 1 900 m sú voľby zobrazenia; výška snehu po staniciach z ICON-D2, v IFS kotvená ako pokrývka (§4.7); „teraz“ je hodina modelu, nie meranie (živá stanica pri strediskách nie je); snímka v7; stránka sa v tomto kroku nemení okrem piatich dní v tabuľke | Fable (plán schválený odpoveďami majiteľa 9. 12.) |
 | 24. 10. 2026 | Krok 10d (čísla): BSS brány pokrývky sa počíta proti klimatológii radu a mesiaca z jeho dlhého záznamu od 1998/99 bez testovanej sezóny (krátke rady z dlhého ručného radu na tom istom mieste alebo blízkej stanice, ako pri modeli prašanu), CI so 60-dňovými blokmi, sezóna s menej ako 30 dňami dvojíc vypadne → ICON-D2 0,31 (0,17–0,43) namiesto 0,46, IFS fakticky 1 zima a aj v rámci vzorky −0,50; hodnotenie po staniciach zo spoločnej krivky. Backtest prepočítaný na úplnom archíve ICON-D2 a so záporným ΔHS orezaným na 0 ako v modeli: ICON-D2 pri 0 h 0,27 namiesto 0,36, MAE a bias všetkých riadkov nižšie, údajné nadhodnotenie IFS +1,0 cm/deň v 1 400–1 900 m bol artefakt. Krivky na stránke a koeficienty sa nemenia; text stránky „15 staníc“. Rok 1998/99, 60 dní a 30 dní sú voľby | majiteľ (áno 23. 10.), Claude |
@@ -812,7 +813,7 @@ nový sneh. Krok 11a pridáva dáta do snímky; stránka ich kreslí od kroku 11
   ±100 m vráti hodnotu bunky bez úpravy (Hochrindl: bunka 1 519 m, 1 420–1 610 m dáva tú istú teplotu,
   1 620 m o 0,7 °C nižšiu). Dolná a stredná stanica Hochrindlu tak majú z IFS rovnakú teplotu. ICON-D2 toto
   pásmo nemá. Kalibrácie (§4) vznikli s tým istým správaním, nič sa na nich nemení; pri prefite to treba vedieť.
-- **Zdroje prevádzky stredísk (rešerš 9. 12. 2026, zatiaľ nepoužité):** otvorené lanovky a zjazdovky dáva
+- **Zdroje prevádzky stredísk (rešerš 9. 12. 2026; intermaps a kaernten.at sú od kroku 11c použité, §4.10):** otvorené lanovky a zjazdovky dáva
   pre všetky štyri strediská JSON `winter.intermaps.com/<stredisko>/data` (CORS `*`; robots.txt cestu
   zakazuje, licencia nezverejnená); výšku snehu má prehľad kaernten.at (HTML; podmienky žiadajú písomný
   súhlas) a schneehoehen.de (podmienky prevzatie zakazujú); Bergfex a skiresort.info odpovedajú automatom
@@ -835,6 +836,52 @@ nový sneh. Krok 11a pridáva dáta do snímky; stránka ich kreslí od kroku 11
 - **Testy:** poradie bodov a obe požiadavky; interpolácia medzi hladinami a jej okraje; prahy oblohy; tri
   stanice s tou istou zrážkou (dážď dole, sneh hore); názov dňa; bez hladín a s medzerou; druhá odpoveď
   IFS vrátane pokazenej; hodinové čiary „teraz“; lavíny podľa výšky na skutočných správach.
+
+### 4.10 Čo hlásia strediská (krok 11c, 9. 12. 2026)
+
+Majiteľ chce pri stredisku aktuálny počet otvorených lanoviek a zjazdoviek a snehovú správu. To nie je
+predpoveď ani výpočet stránky, ale prevzatý údaj strediska; stránka ho ukazuje v časti „Stredisko hlási“
+so zdrojom, odkazom a časom poslednej zmeny.
+
+- **Lanovky a zjazdovky – intermaps.** Všetky štyri strediská majú interaktívnu mapu na
+  `winter.intermaps.com/<stredisko>`; jej dáta sú JSON na `…/data?lang=de` (CORS `*`, bez kľúča). Polia
+  `lifts[]` a `slopes[]` majú pri každej položke `status`: `open`, `open_ungroomed` (rátame ako otvorené),
+  `in_preparation` (ukážeme zvlášť ako „sa pripravuje“), `closed`, `closed_outoforder` a `unknown`.
+  Neznámy alebo nový stav sa ráta ako „bez údaja“, nie ako zatvorené. Rátajú sa všetky položky, ktoré mapa
+  uvádza – aj vleky, detské pásy a lyžiarske trasy – preto sa súčet môže líšiť od čísla v prospekte
+  (Bad Kleinkirchheim 23 lanoviek a 37 zjazdoviek, Falkert 3 a 8, Turracher Höhe 16 a 40, Hochrindl 8 a 11).
+  Dĺžky zjazdoviek v mape pri časti položiek chýbajú, preto kilometre neukazujeme.
+- **Výška snehu – Kärnten Werbung.** Prehľad `kaernten.at/service/wetter/schneeberichte` je jedna HTML
+  stránka s blokom na stredisko (`resortid45` Bad Kleinkirchheim, `resortid152` Turracher Höhe,
+  `resortid318` Hochrindl; Falkert v prehľade nie je): „Am Berg“, „Im Tal“, „Letzter Schneefall“ a „Zuletzt
+  geändert“. Hodnota, ktorá nie je číslo, alebo chýbajúce políčko je `null` („výšku neuvádza“), nie nula;
+  „Im Ort“ nečítame. Stránka bez blokov stredísk (prerábka webu) je chyba čítania, nie „bez snehu“.
+  Značku bloku `ok` / `not-ok` nepreberáme – jej význam sme si neoverili.
+- **Čas hlásenia** je miestny čas poslednej zmeny (`lastUpdate`, „Zuletzt geändert“), nie čas potvrdenia:
+  9. 12. 2026 o 10:11 mal Bad Kleinkirchheim stav lanoviek z 8. 12. 04:05 a snehovú správu z 9. 12. 09:42;
+  Falkert pred otvorením (19. 12.) stav z 22. 10. Starý čas teda neznamená zlý stav, a hlásenie preto
+  podľa veku neskrývame – ukážeme ho s časom a čitateľ vidí, aké je staré.
+- **Kto a ako často číta.** Generátor pri každom čerstvom stiahnutí: štyri požiadavky na intermaps a jedna
+  na kaernten.at, každá jeden pokus bez opakovania (CI trikrát denne). Otvorená stránka pri obnove (najviac
+  raz za hodinu a po stlačení tlačidla) číta znova len intermaps; kaernten.at čítanie z cudzej stránky
+  nepovoľuje, takže snehová správa ostáva z generátora. Čo sa nenačíta, ostane zo staršej snímky so svojím
+  časom; hlásenia sú doplnok a ich zlyhanie nikdy nestojí predpoveď. Do logu sezóny sa nezapisujú.
+- **Povolenia.** intermaps nemá zverejnenú licenciu a jeho `robots.txt` cesty stredísk robotom zakazuje;
+  podmienky kaernten.at žiadajú na prevzatie obsahu písomný súhlas. Majiteľ 9. 12. 2026 rozhodol údaje
+  ukazovať so zdrojom a odkazom a oboch požiadať o súhlas. Kým odpoveď nepríde, je to riziko majiteľa;
+  každý zdroj má vypínač (`operations.lifts.enabled`, `operations.snow.enabled`), ktorý ho odstráni zo
+  stránky a zastaví požiadavky. Nepoužité: Bergfex a skiresort.info (403, ochrana proti robotom – tú
+  neobchádzame), schneehoehen.de (podmienky prevzatie zakazujú).
+- **Výška snehu strediska a modelu sa líšia a obe sú na stránke:** 9. 12. 2026 Bad Kleinkirchheim hlásil
+  80 / 40 cm, model 23 / 9 cm. Model ráta prírodný sneh v bunke, stredisko meria zjazdovku s technickým
+  snehom.
+- **Snímka v8:** `operations: { resorts: { <id>: { status: { lifts, slopes: { open, total, preparing,
+  unknown }, updatedAtMs } | null, snow: { mountainCm, valleyCm, lastSnowDate, updatedAtMs } | null } } }`
+  alebo `null`.
+- **Testy:** adresa a vypínač; počty podľa stavov vrátane neznámeho; miestny čas v zime a v lete; iný tvar
+  odpovede je chyba; snehová správa s prázdnym políčkom, s cudzím strediskom a bez blokov; staršie hlásenie
+  ostáva, vypnutý zdroj sa zahodí; generátor pri zlyhaní nič nehodí a vypnutý zdroj nevolá; stránka
+  (riadky, zdroj, „bez hlásenia“ namiesto nuly, pätička, vypnuté zdroje); obnova v prehliadači.
 
 ## 5. Výsledky podľa predstihu
 
@@ -1120,6 +1167,10 @@ proti klimatológii stanice, pevný prah „model ≥ 30 cm“ takmer nič. IFS 
 - Počasie v troch výškach (§4.9): vietor a oblak vo výške stanice z tlakových hladín a prahy oblohy sú
   neoverené; zrážky sú jedna hodnota na bunku; IFS dáva staniciam do 100 m od výšky svojej bunky rovnakú
   teplotu; modelová výška snehu nie je sneh na zjazdovke; „teraz“ je model, nie meranie.
+
+- Hlásenia stredísk (§4.10) sú prevzaté údaje bez zverejnenej licencie a bez záruky: ukazujú stav, ako ho
+  stredisko naposledy zapísalo, nie stav v tejto chvíli; počet položiek sa môže líšiť od čísla, ktoré
+  stredisko uvádza inde; na ďalšie dni sa nepredpovedajú; Falkert nemá výšku snehu.
 
 - Lavínový stupeň (§4.8) je prevzatý údaj na jeden deň pre mikroregión hornej stanice, nie predpoveď stránky;
   o zjazdovkách nehovorí, mimo sezóny lavínovej služby (2025/26: 28. 11. – 1. 5.) chýba a medzi 16:00 a 17:00

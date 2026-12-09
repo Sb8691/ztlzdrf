@@ -4,13 +4,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SKI_CONFIG, type SkiConfig } from "./config.js";
 import { fetchJson } from "./fetch-json.js";
+import { fetchOperations, type Operations } from "./operations.js";
 import { appendForecastLog, buildForecastLog, fetchStationResponses, type Responses, type StationResponses } from "./prospective.js";
 import { avalancheCurrent, avalancheDates, avalancheUrl, buildSkiSnapshot, HORIZON_KEYS, firstSkiDate, horizonUrl, levelsUrl, localDateOf, metaUrl, parseAvalanche, SKI_SNAPSHOT_VERSION, snapshotStale } from "./ski-core.js";
 import { renderSkiPage } from "./ski-page.js";
 
 /**
- * The generator behind the ski page (npm run ski / node dist/ski.js): fetch the three horizons and
- * the avalanche bulletin, keep the snapshot in docs/data/ski.json, write docs/index.html.
+ * The generator behind the ski page (npm run ski / node dist/ski.js): fetch the three horizons, the
+ * avalanche bulletin and what the resorts report (src/operations.ts), keep the snapshot in docs/data/ski.json, write docs/index.html.
  *
  * A failed fetch is not fatal while an earlier snapshot exists: the page is republished from it,
  * still stamped with the time its data was really fetched, and the open page tries again itself.
@@ -137,9 +138,10 @@ export async function fetchAvalanche(cfg: SkiConfig, firstDate: string, nowMs = 
   return null;
 }
 
-export async function fetchSkiSnapshot(cfg: SkiConfig = SKI_CONFIG, nowMs = Date.now()): Promise<SkiSnapshot> {
+export async function fetchSkiSnapshot(cfg: SkiConfig = SKI_CONFIG, nowMs = Date.now(), earlier: Operations = null): Promise<SkiSnapshot> {
   const responses = await fetchSkiResponses(cfg, nowMs);
-  return buildSkiSnapshot(responses, cfg, nowMs, await fetchAvalanche(cfg, firstSkiDate(nowMs, cfg), nowMs));
+  const avalanche = await fetchAvalanche(cfg, firstSkiDate(nowMs, cfg), nowMs);
+  return buildSkiSnapshot(responses, cfg, nowMs, avalanche, await fetchOperations(cfg, earlier));
 }
 
 /** The prospective log line for a fresh fetch: stations are fetched best effort, the line is written either way. */
@@ -159,6 +161,17 @@ async function logForecasts(snapshot: SkiSnapshot, responses: Responses, cfg: Sk
 }
 
 function logSummary(s: SkiSnapshot): void {
+  const ops = s.operations;
+  if (ops) {
+    for (const r of s.config.resorts as { id: string }[]) {
+      const e = ops.resorts[r.id];
+      const st = e?.status;
+      const sn = e?.snow;
+      console.log(`Prevádzka ${r.id.padEnd(20)} ${st ? `lanovky ${st.lifts.open}/${st.lifts.total}, zjazdovky ${st.slopes.open}/${st.slopes.total}` : "bez hlásenia"}; sneh ${sn ? `${sn.mountainCm ?? "–"}/${sn.valleyCm ?? "–"} cm` : "bez správy"}`);
+    }
+  } else {
+    console.log("Prevádzka stredísk: bez hlásení.");
+  }
   const ava = s.avalanche;
   if (ava) {
     const levels = (s.config.resorts as { id: string }[]).map((r) => {
@@ -198,7 +211,8 @@ async function main(): Promise<void> {
     try {
       const responses = await fetchSkiResponses(cfg, now);
       const avalanche = await fetchAvalanche(cfg, firstSkiDate(now, cfg), now);
-      snapshot = buildSkiSnapshot(responses, cfg, now, avalanche);
+      const operations = await fetchOperations(cfg, stored?.operations ?? null);
+      snapshot = buildSkiSnapshot(responses, cfg, now, avalanche, operations);
       writeIfChanged(SNAPSHOT_PATH, `${JSON.stringify(snapshot)}\n`);
       console.log(`Stiahnuté z Open-Meteo${avalanche ? " a lavínová správa" : ""}, snímka uložená.`);
       try {

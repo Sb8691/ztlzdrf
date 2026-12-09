@@ -1336,6 +1336,87 @@ export function parseAvalanche(json, cfg, date) {
 }
 
 // ---------------------------------------------------------------------------
+// What the resorts report (step 11c): open lifts and pistes, snow report
+// ---------------------------------------------------------------------------
+
+/** The statuses of intermaps' feed that mean "running" (an ungroomed open piste is open) and "shut". */
+export const OPEN_STATUSES = ["open", "open_ungroomed"];
+export const CLOSED_STATUSES = ["closed", "closed_outoforder"];
+
+/** The lifts-and-pistes feed of a resort, or null when the source is switched off or does not have it. */
+export function liftsUrl(cfg, resort) {
+  const src = cfg.operations ? cfg.operations.lifts : null;
+  const id = resort.operations ? resort.operations.intermaps : null;
+  return src && src.enabled && id ? src.url.replace("{id}", id) : null;
+}
+
+/** "2026-12-08T04:05:17" or "2026-12-08 04:05:17" - a wall-clock time in `timeZone` - as an instant;
+ * null when it is not such a stamp. */
+export function localStampMs(stamp, timeZone) {
+  const m = typeof stamp === "string" ? /^(\d{4}-\d\d-\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?/.exec(stamp) : null;
+  if (!m || Number(m[2]) > 23 || Number(m[3]) > 59) return null;
+  const ms = localTimeMs(m[1], Number(m[2]), timeZone) + Number(m[3]) * 60_000 + Number(m[4] || 0) * 1000;
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** How many of a feed's items run. A status the feed does not explain counts as unknown, never as shut. */
+function tally(items) {
+  const t = { open: 0, total: items.length, preparing: 0, unknown: 0 };
+  for (const it of items) {
+    const status = it && typeof it.status === "string" ? it.status : "";
+    if (OPEN_STATUSES.includes(status)) t.open++;
+    else if (status === "in_preparation") t.preparing++;
+    else if (!CLOSED_STATUSES.includes(status)) t.unknown++;
+  }
+  return t;
+}
+
+/**
+ * Open lifts and pistes of one resort from intermaps' feed: `{ lifts, slopes }` as counts
+ * `{ open, total, preparing, unknown }` over everything the feed lists (drag lifts and magic carpets
+ * are lifts, ski routes are pistes), and the feed's own time of the last change. Throws on another
+ * shape, so a changed feed shows as a missing report rather than as "nothing runs".
+ */
+export function parseLifts(json, timeZone) {
+  if (!json || typeof json !== "object" || !Array.isArray(json.lifts) || !Array.isArray(json.slopes)) throw new Error("intermaps: odpoveď nemá lifts a slopes");
+  if (json.lifts.length === 0) throw new Error("intermaps: odpoveď bez lanoviek");
+  return { lifts: tally(json.lifts), slopes: tally(json.slopes), updatedAtMs: localStampMs(json.lastUpdate, timeZone) };
+}
+
+/**
+ * What the resorts report, per resort `{ status, snow }`: `status` is parseLifts' result, `snow` the
+ * snow report (`{ mountainCm, valleyCm, lastSnowDate, updatedAtMs }`, parsed by the generator in
+ * src/operations.ts). A part that was not fetched this time - a failed request, or the snow report on
+ * a refresh in the browser, which cannot read it - is kept from `earlier`; each part carries its own
+ * time, so the page never passes an old report off as new. A source switched off drops its part.
+ * Null when there is nothing at all.
+ *
+ * @typedef {{ mountainCm: number | null, valleyCm: number | null, lastSnowDate: string | null, updatedAtMs: number | null }} SnowReport
+ * @typedef {{ resorts: Record<string, { status: ReturnType<typeof parseLifts> | null, snow: SnowReport | null }> }} Operations
+ * @param {Record<string, ReturnType<typeof parseLifts>> | null} status
+ * @param {Record<string, SnowReport> | null} snow
+ * @param {Operations | null} [earlier]
+ * @returns {Operations | null}
+ */
+export function buildOperations(cfg, status, snow, earlier = null) {
+  const src = cfg.operations;
+  if (!src) return null;
+  /** @type {Operations["resorts"]} */
+  const resorts = {};
+  let any = false;
+  for (const r of cfg.resorts) {
+    const was = earlier && earlier.resorts ? earlier.resorts[r.id] : null;
+    const entry = {
+      status: src.lifts.enabled ? (status && status[r.id]) || (was && was.status) || null : null,
+      snow: src.snow.enabled ? (snow && snow[r.id]) || (was && was.snow) || null : null,
+    };
+    if (entry.status || entry.snow) any = true;
+    resorts[r.id] = entry;
+  }
+  return any ? { resorts } : null;
+}
+
+// ---------------------------------------------------------------------------
 // The snapshot embedded in the page (and re-made in the browser on refresh)
 // ---------------------------------------------------------------------------
 
@@ -1349,8 +1430,9 @@ export function parseAvalanche(json, cfg, date) {
  * 6 (16 Oct 2026): avalanche (the bulletin's day, its times and per-resort danger ratings, or null).
  * 7 (9 Dec 2026): `levels` on deterministic days (the weather at the base, middle and top station),
  * `current` on the first horizon's resorts (the hourly lines behind "now"), `levelsFrom` on horizons;
- * the short horizon reaches five days. */
-export const SKI_SNAPSHOT_VERSION = 7;
+ * the short horizon reaches five days. 8 (9 Dec 2026): `operations` (what the resorts report: open
+ * lifts and pistes, snow depth of the snow report; or null). */
+export const SKI_SNAPSHOT_VERSION = 8;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 
@@ -1359,11 +1441,13 @@ export const SKI_SNAPSHOT_VERSION = 7;
  * page after a refresh. `responses[key]` is `{ data, meta }` for each of HORIZON_KEYS, plus
  * `levels` (the answer to levelsUrl) where the horizon's pressure levels come from another model; `avalanche`
  * is parseAvalanche's result for the first lift day, or null when there is no bulletin (the fetch is
- * the caller's, since a missing bulletin is a normal state and never fails a snapshot).
+ * the caller's, since a missing bulletin is a normal state and never fails a snapshot). `operations`
+ * is buildOperations' result, or null - what the resorts report is fetched by the caller too.
  *
  * @param {Avalanche | null} [avalanche]
+ * @param {Operations | null} [operations]
  */
-export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null) {
+export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, operations = null) {
   const firstDate = firstSkiDate(fetchedAtMs, cfg);
   /** @type {Record<string, { model: string, label: string, runAtMs: number | null, publishedAtMs: number | null, powderLaw: string | null, dates: string[], grids: object[], resorts: { id: string, days: Record<string, any>[], hourly?: object }[] }>} */
   const horizons = {};
@@ -1423,7 +1507,7 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null) 
       resorts,
     };
   }
-  return { version: SKI_SNAPSHOT_VERSION, fetchedAtMs, firstDate, config: cfg, horizons, avalanche };
+  return { version: SKI_SNAPSHOT_VERSION, fetchedAtMs, firstDate, config: cfg, horizons, avalanche, operations };
 }
 
 /**

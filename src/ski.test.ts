@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { SKI_CONFIG } from "./config.js";
 import { fetchJson } from "./fetch-json.js";
+import { fetchOperations, parseSnowReport, type Operations } from "./operations.js";
 import { clientBundle, clientRender, renderSkiPage } from "./ski-page.js";
 import { fetchAvalanche, LOG_MONTHS, logDirFor, readSnapshot } from "./ski.js";
 import {
@@ -18,6 +19,7 @@ import {
   avalancheCurrent,
   avalancheDates,
   avalancheUrl,
+  buildOperations,
   buildSkiSnapshot,
   curveProb,
   dayQuality,
@@ -26,11 +28,14 @@ import {
   horizonUrl,
   judgeDay,
   levelsUrl,
+  liftsUrl,
   localDateOf,
   localMidnightMs,
+  localStampMs,
   localTimeMs,
   metaUrl,
   parseAvalanche,
+  parseLifts,
   parsePoints,
   percentile,
   powderLawAt,
@@ -463,8 +468,8 @@ test("POWDER_SNEH: stupeň podľa poradia dňa, značka ALERT od prahu p* = 1 / 
 
 test("snímka: powderSnow na deterministických dňoch, ansámbel bez zákona, konfigurácia sedí s fitom", () => {
   const snap = snapshotFor();
-  assert.equal(snap.version, 7);
-  assert.equal(SKI_SNAPSHOT_VERSION, 7);
+  assert.equal(snap.version, 8);
+  assert.equal(SKI_SNAPSHOT_VERSION, 8);
   assert.equal(snap.horizons.short.powderLaw, "ecmwf_ifs");
   assert.equal(snap.horizons.now.powderLaw, "icon_d2");
   assert.equal(snap.horizons.long.powderLaw, null);
@@ -585,7 +590,7 @@ test("kvalita dňa: teplota počas sneženia s korekciou modelu, pásma, náraz 
 
 type HorizonKey = "now" | "short" | "long";
 /** A whole snapshot as the generator would build it at 10:00 on `day`, every horizon from `fill` unless `perHorizon` names its own; without a bulletin unless one is given. */
-function snapshotFor(fill: Fill = () => ({}), fetchedAtMs?: number, day = DAY, perHorizon: Partial<Record<HorizonKey, Fill>> = {}, avalanche: Avalanche | null = null) {
+function snapshotFor(fill: Fill = () => ({}), fetchedAtMs?: number, day = DAY, perHorizon: Partial<Record<HorizonKey, Fill>> = {}, avalanche: Avalanche | null = null, operations: Operations = null) {
   const range = (key: HorizonKey) => requestDates(cfg, key, day);
   const data = (key: HorizonKey, members = 1) => response(range(key).startDate, range(key).endDate, perHorizon[key] ?? fill, members);
   return buildSkiSnapshot(
@@ -596,7 +601,8 @@ function snapshotFor(fill: Fill = () => ({}), fetchedAtMs?: number, day = DAY, p
     },
     cfg,
     fetchedAtMs ?? at(10, day),
-    avalanche
+    avalanche,
+    operations
   );
 }
 
@@ -1311,7 +1317,7 @@ test("stránka: blok na stredisko s tabuľkou teraz a tabuľkou dní; žiadne pr
   assert.match(html, /Teraz a prvý deň: DWD ICON-D2 2,2 km · ďalšie dni: ECMWF IFS 9 km/);
   assert.match(html, /Ako čítať tabuľky\?/);
   assert.match(html, /POWDER ALERT<\/b> svieti od 20 % na prvé 2 dni/);
-  const allowed = new Set(["https://open-meteo.com/", "https://data.hub.geosphere.at/", "https://ehyd.gv.at/", cfg.avalanche.provider.url, cfg.avalanche.site.url, ...cfg.resorts.flatMap((r) => [r.links.snowReport, r.links.webcam, `#sk-r-${r.id}`])]);
+  const allowed = new Set(["https://open-meteo.com/", "https://data.hub.geosphere.at/", "https://ehyd.gv.at/", cfg.avalanche.provider.url, cfg.avalanche.site.url, cfg.operations.lifts.home, cfg.operations.snow.url, ...cfg.resorts.flatMap((r) => [r.links.snowReport, r.links.webcam, `#sk-r-${r.id}`, `https://winter.intermaps.com/${r.operations.intermaps}`])]);
   const markup = page.replace(/<script type="module">[\s\S]*?<\/script>/, "");
   const hrefs = [...markup.matchAll(/<(?:a|link) [^>]*?href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
   for (const href of hrefs) assert.ok(allowed.has(href), `neočakávaný odkaz ${href}`);
@@ -1414,4 +1420,217 @@ test("stránka, prašan: značka so šancou pri dni a nad tabuľkami, malá šan
   const may = render.renderSki(snapshotFor(() => ({}), undefined, "2027-05-01"), at(10, "2027-05-01"));
   assert.match(may, /<p class="sk-season">mimo sezóny \(bežne od 5\. 12\. do 6\. 4\.\)<\/p>/);
   assert.match(may, /mimo sezóny \(bežne od 22\. 11\. do 26\. 4\.\)/);
+});
+
+// ---------------------------------------------------------------------------
+// What the resorts report: open lifts and pistes, snow report (step 11c)
+// ---------------------------------------------------------------------------
+
+/** intermaps' feed in the shape of 9 Dec 2026, cut down to what the page reads. */
+function liftsFeed(lifts: string[], slopes: string[], lastUpdate: unknown = "2027-01-15T04:05:17") {
+  const items = (statuses: string[], kind: string) => statuses.map((status, i) => ({ id: `${kind}_${i}`, type: 31, status, subtitle: kind, popup: { status, title: `${kind} ${i}` } }));
+  return { lifts: items(lifts, "L"), slopes: items(slopes, "R"), routes: [], pois: {}, lookup: {}, lastUpdate };
+}
+
+/** One resort block of Kärnten Werbung's snow report overview, in the markup of 9 Dec 2026. */
+function snowBlock(id: number, name: string, rows: [string, string][], heights: [string, string][], state = "ok") {
+  const cell = ([label, value]: [string, string]) => `<div class="small-6 columns text-right">${label}</div>\n<div class="small-6 columns">${value}</div>\n`;
+  const height = ([label, value]: [string, string]) => `<div class="small-5 medium-4 columns">\n${label}\n</div>\n<div class="small-7 medium-8 columns">\n${value}\n</div>\n`;
+  return (
+    `<div class="small-12 medium-6 large-4 columns block resortid${id} ${state}">\n<div data-equalizer-watch class="tabular block-inner">\n<div class="row">\n` +
+    `<div class="columns small-12">\n<h3>${name}\n<em class="icon-ok"></em>\n</h3>\n</div>\n${rows.map(cell).join("")}</div>\n` +
+    `<div class="row">\n<div class="columns small-12">\n<h4>Schneehöhe</h4>\n</div>\n${heights.map(height).join("")}</div>\n` +
+    `<div class="details-button">\n<a href="/service/wetter/schneeberichte?resortId=${id}&amp;type=2002" data-ajax-open="snowReportDetail-${id}" class="btn btn-white">Details <em class="chevron-right"></em></a>\n</div>\n</div>\n</div>\n` +
+    `<div id="snowReportDetail-${id}" class="reveal" aria-labelledby="${name}"><article></article></div>\n`
+  );
+}
+const SNOW_PAGE =
+  `<main><article><h2>Schneeberichte <span class="date">15. Jänner 2027</span></h2><div class="row" data-equalizer>\n` +
+  snowBlock(45, "Bad Kleinkirchheim", [["Letzter Schneefall:", "2027-01-12 00:00:00"], ["Zuletzt geändert:", "2027-01-15 04:04:32"]], [["Am Berg:", "80"], ["Im Tal:", "40"], ["", ""]]) +
+  snowBlock(197, "Gerlitzen Alpe", [["Zuletzt geändert:", "2027-01-15 08:34:37"]], [["Am Berg:", "999"], ["Im Tal:", "998"]]) +
+  snowBlock(318, "Hochrindl / Sirnitz / Deutsch Griffen", [["Letzter Schneefall:", "2027-01-13 00:00:00"], ["Zuletzt geändert:", "2027-01-14 18:32:21"]], [["Am Berg:", "20"], ["Im Tal:", ""], ["Im Ort:", "5"]], "not-ok") +
+  snowBlock(152, "Turracher Höhe", [["Zuletzt geändert:", "2027-01-13 11:16:31"]], []) +
+  `</div></article></main>`;
+
+const BKK = cfg.resorts[0];
+const FALKERT = cfg.resorts[1];
+const TURRACH = cfg.resorts[2];
+const HOCHRINDL = cfg.resorts[3];
+
+test("hlásenia: adresa mapy strediska; počty otvorených lanoviek a zjazdoviek, neznámy stav nie je zatvorené; čas zmeny je miestny", () => {
+  assert.equal(liftsUrl(cfg, BKK), "https://winter.intermaps.com/bad_kleinkirchheim/data?lang=de");
+  assert.equal(liftsUrl(cfg, TURRACH), "https://winter.intermaps.com/turracher_hoehe/data?lang=de");
+  const off = { ...cfg, operations: { ...cfg.operations, lifts: { ...cfg.operations.lifts, enabled: false } } };
+  assert.equal(liftsUrl(off, BKK), null);
+  const st = parseLifts(liftsFeed(["open", "open", "closed", "closed_outoforder", "unknown", "novy_stav"], ["open", "open_ungroomed", "in_preparation", "in_preparation", "closed"]), tz);
+  assert.deepEqual(st.lifts, { open: 2, total: 6, preparing: 0, unknown: 2 });
+  assert.deepEqual(st.slopes, { open: 2, total: 5, preparing: 2, unknown: 0 });
+  // 04:05:17 in Vienna in January is 03:05:17 UTC, in July 02:05:17 UTC.
+  assert.equal(st.updatedAtMs, Date.parse("2027-01-15T03:05:17Z"));
+  assert.equal(localStampMs("2027-07-15 04:05:17", tz), Date.parse("2027-07-15T02:05:17Z"));
+  assert.equal(localStampMs("2027-01-15T04:05", tz), Date.parse("2027-01-15T03:05:00Z"));
+  for (const bad of [null, undefined, "", "včera", "15.01.2027 04:05", "2027-01-15T25:00:00", 1796699117]) assert.equal(localStampMs(bad, tz), null, String(bad));
+  assert.equal(parseLifts(liftsFeed(["open"], [], null), tz).updatedAtMs, null);
+  // Another shape is an error, never "nothing runs".
+  for (const bad of [null, {}, { lifts: [] }, { lifts: {}, slopes: [] }, liftsFeed([], ["open"])]) assert.throws(() => parseLifts(bad, tz), /intermaps/);
+});
+
+test("snehová správa: výška hore a dole, posledné sneženie a čas zmeny z bloku strediska; prázdna hodnota je null, cudzie strediská sa nečítajú", () => {
+  const snow = parseSnowReport(SNOW_PAGE, cfg);
+  assert.deepEqual(Object.keys(snow).sort(), [BKK.id, HOCHRINDL.id, TURRACH.id].sort());
+  assert.deepEqual(snow[BKK.id], { mountainCm: 80, valleyCm: 40, lastSnowDate: "2027-01-12", updatedAtMs: Date.parse("2027-01-15T03:04:32Z") });
+  // "Im Tal:" without a value must not borrow the next label or the village's 5 cm.
+  assert.deepEqual(snow[HOCHRINDL.id], { mountainCm: 20, valleyCm: null, lastSnowDate: "2027-01-13", updatedAtMs: Date.parse("2027-01-14T17:32:21Z") });
+  assert.deepEqual(snow[TURRACH.id], { mountainCm: null, valleyCm: null, lastSnowDate: null, updatedAtMs: Date.parse("2027-01-13T10:16:31Z") });
+  // Falkert is not in the overview at all.
+  assert.equal(FALKERT.operations.kaerntenId, null);
+  assert.equal(snow[FALKERT.id], undefined);
+  // A value that is not a depth is dropped, a page without resort blocks is an error.
+  assert.equal(parseSnowReport(SNOW_PAGE.replace("\n80\n", "\nk. A.\n"), cfg)[BKK.id].mountainCm, null);
+  assert.throws(() => parseSnowReport("<html><body>Wartung</body></html>", cfg), /žiadny blok/);
+});
+
+/** What a full fetch gives on the test day. */
+function operationsFor(): NonNullable<Operations> {
+  const status = {
+    [BKK.id]: parseLifts(liftsFeed([...Array(7).fill("open"), ...Array(16).fill("closed")], [...Array(10).fill("open"), ...Array(27).fill("closed")]), tz),
+    [FALKERT.id]: parseLifts(liftsFeed(Array(3).fill("closed"), Array(8).fill("closed"), "2026-10-22T06:15:56"), tz),
+    [HOCHRINDL.id]: parseLifts(liftsFeed(["open", "unknown", ...Array(6).fill("closed")], [...Array(3).fill("open"), ...Array(8).fill("in_preparation")], "2027-01-14T18:34:39"), tz),
+  };
+  return buildOperations(cfg, status, parseSnowReport(SNOW_PAGE, cfg)) as NonNullable<Operations>;
+}
+
+test("hlásenia: čo sa nenačítalo, ostáva zo staršej snímky; vypnutý zdroj svoju časť zahodí; nič nie je null", () => {
+  const first = operationsFor();
+  assert.equal(first.resorts[TURRACH.id].status, null);
+  assert.equal(first.resorts[FALKERT.id].snow, null);
+  assert.equal(buildOperations(cfg, {}, {}), null);
+  assert.equal(buildOperations(cfg, null, null), null);
+  // A refresh that got only Turracher Höhe's lifts keeps everything else as it was.
+  const turrach = parseLifts(liftsFeed(["open", "open"], ["open"]), tz);
+  const next = buildOperations(cfg, { [TURRACH.id]: turrach }, null, first) as NonNullable<Operations>;
+  assert.deepEqual(next.resorts[TURRACH.id].status, turrach);
+  assert.deepEqual(next.resorts[BKK.id], first.resorts[BKK.id]);
+  assert.deepEqual(next.resorts[HOCHRINDL.id].snow, first.resorts[HOCHRINDL.id].snow);
+  // A newer report replaces the older one.
+  const bkk = parseLifts(liftsFeed(["open"], ["open"]), tz);
+  assert.deepEqual((buildOperations(cfg, { [BKK.id]: bkk }, null, first) as NonNullable<Operations>).resorts[BKK.id].status, bkk);
+  // Switching a source off removes what it gave, also from an earlier snapshot.
+  const noSnow = { ...cfg, operations: { ...cfg.operations, snow: { ...cfg.operations.snow, enabled: false } } };
+  const without = buildOperations(noSnow, null, null, first) as NonNullable<Operations>;
+  assert.equal(without.resorts[BKK.id].snow, null);
+  assert.deepEqual(without.resorts[BKK.id].status, first.resorts[BKK.id].status);
+  // The snapshot carries it as it is, or null.
+  assert.deepEqual(snapshotFor(() => ({}), undefined, DAY, {}, null, first).operations, first);
+  assert.equal(snapshotFor().operations, null);
+});
+
+test("hlásenia, generátor: jedna požiadavka na stredisko a jedna na prehľad snehu; zlyhanie nechá staršie hlásenie a nikdy nehodí chybu", async (t) => {
+  const calls: string[] = [];
+  let answer: (url: string) => Response = () => new Response("", { status: 503 });
+  t.mock.method(globalThis, "fetch", async (url: string | URL) => {
+    calls.push(String(url));
+    return answer(String(url));
+  });
+  t.mock.method(console, "warn", () => {});
+  answer = (url) => {
+    if (url === cfg.operations.snow.url) return new Response(SNOW_PAGE, { status: 200 });
+    if (url === liftsUrl(cfg, HOCHRINDL)) return new Response("{}", { status: 200 });
+    if (url === liftsUrl(cfg, TURRACH)) return new Response("nie", { status: 404 });
+    return Response.json(liftsFeed(["open", "closed"], ["open", "open", "closed"]));
+  };
+  const ops = (await fetchOperations(cfg)) as NonNullable<Operations>;
+  assert.deepEqual(calls, [...cfg.resorts.map((r) => liftsUrl(cfg, r)), cfg.operations.snow.url]);
+  assert.deepEqual(ops.resorts[BKK.id].status?.lifts, { open: 1, total: 2, preparing: 0, unknown: 0 });
+  assert.equal(ops.resorts[BKK.id].snow?.mountainCm, 80);
+  assert.equal(ops.resorts[HOCHRINDL.id].status, null, "iný tvar odpovede nie je hlásenie");
+  assert.equal(ops.resorts[TURRACH.id].status, null);
+  assert.equal(ops.resorts[HOCHRINDL.id].snow?.mountainCm, 20);
+  // Everything down: the earlier reports stay; with none, null.
+  answer = () => new Response("", { status: 503 });
+  assert.deepEqual(await fetchOperations(cfg, ops), ops);
+  assert.equal(await fetchOperations(cfg), null);
+  // A source switched off is not asked at all.
+  calls.length = 0;
+  const off = { ...cfg, operations: { lifts: { ...cfg.operations.lifts, enabled: false }, snow: { ...cfg.operations.snow, enabled: false } } };
+  assert.equal(await fetchOperations(off, ops), null);
+  assert.deepEqual(calls, []);
+});
+
+test("stránka, stredisko hlási: počty z počtu, sneh hore a dole, zdroj s odkazom a časom zmeny; chýbajúce hlásenie nie je nula", () => {
+  const render = clientRender();
+  const ops = operationsFor();
+  const snap = snapshotFor(() => ({}), undefined, DAY, {}, null, ops);
+  const html = render.renderSki(snap, at(10));
+  const report = (index: number, from = html) => resortHtml(from, index).split("<h3>Stredisko hlási</h3>")[1].split("<h3>Predpoveď")[0];
+  const row = (block: string, label: string) => block.split(`<th scope="row">${label}</th>`)[1].split("</tr>")[0];
+  // Between the avalanche row and the forecast.
+  assert.ok(resortHtml(html, 0).indexOf("Stredisko hlási") > resortHtml(html, 0).indexOf("Lavíny (1–5)"));
+  const bkk = report(0);
+  assert.equal(row(bkk, "Lanovky a vleky v prevádzke"), "<td><b>7</b> z 23</td>");
+  assert.equal(row(bkk, "Otvorené zjazdovky"), "<td><b>10</b> z 37</td>");
+  assert.equal(row(bkk, "Sneh podľa strediska"), `<td>hore <b>80${NBSP}cm</b> · dole <b>40${NBSP}cm</b></td>`);
+  assert.equal(row(bkk, "Naposledy snežilo"), `<td>ut 12.${NBSP}1.</td>`);
+  assert.match(bkk, /<p class="sk-src">Zdroj: lanovky a zjazdovky <a href="https:\/\/winter\.intermaps\.com\/bad_kleinkirchheim" target="_blank" rel="noopener">intermaps<\/a>, naposledy zmenené dnes 04:05 · sneh <a href="https:\/\/www\.kaernten\.at\/service\/wetter\/schneeberichte" target="_blank" rel="noopener">Kärnten Werbung<\/a>, naposledy zmenené dnes 04:04<\/p>/);
+  // Falkert: not in the snow overview, so no snow row; its lift status carries its old date.
+  const falkert = report(1);
+  assert.equal(row(falkert, "Lanovky a vleky v prevádzke"), "<td><b>0</b> z 3</td>");
+  assert.doesNotMatch(falkert, /Sneh podľa strediska|Kärnten Werbung/);
+  assert.match(falkert, /naposledy zmenené 22\. 10\. 06:15<\/p>/);
+  // Turracher Höhe: no lift report this time, a snow report without depths.
+  const turrach = report(2);
+  assert.equal(row(turrach, "Lanovky a zjazdovky"), `<td><span class="sk-none">bez hlásenia</span></td>`);
+  assert.doesNotMatch(turrach, /v prevádzke|<b>0<\/b>/);
+  assert.equal(row(turrach, "Sneh podľa strediska"), `<td><span class="sk-none">výšku neuvádza</span></td>`);
+  assert.match(turrach, /intermaps<\/a> · sneh <a [^>]*>Kärnten Werbung<\/a>, naposledy zmenené 13\. 1\. 11:16/);
+  // Hochrindl: what is being prepared and what the feed does not know are named; one depth only.
+  const hochrindl = report(3);
+  assert.equal(row(hochrindl, "Lanovky a vleky v prevádzke"), "<td><b>1</b> z 8 <small>1 bez údaja</small></td>");
+  assert.equal(row(hochrindl, "Otvorené zjazdovky"), "<td><b>3</b> z 11 <small>8 sa pripravuje</small></td>");
+  assert.equal(row(hochrindl, "Sneh podľa strediska"), `<td>hore <b>20${NBSP}cm</b></td>`);
+  assert.match(hochrindl, /naposledy zmenené včera 18:34 · sneh .*naposledy zmenené včera 18:32/);
+  // A snapshot without any report still says so for every resort, and the method explains the block.
+  const none = render.renderSki(snapshotFor(), at(10));
+  assert.equal([...none.matchAll(/<h3>Stredisko hlási<\/h3>/g)].length, R);
+  assert.equal([...none.matchAll(/bez hlásenia/g)].length, 2 * R - 1);
+  assert.match(none, /<b>Stredisko hlási<\/b> nie je predpoveď/);
+  // The footer names both sources; a source switched off disappears from the block, the method and the footer.
+  const page = renderSkiPage(snap);
+  assert.match(page, /<p>Hlásenia stredísk: lanovky a zjazdovky z interaktívnych máp stredísk \(<a href="https:\/\/www\.intermaps\.com\/"[^>]*>intermaps<\/a>\); výška snehu zo snehových správ stredísk \(<a href="https:\/\/www\.kaernten\.at\/service\/wetter\/schneeberichte"[^>]*>Kärnten Werbung<\/a>\)\./);
+  const offCfg = { ...cfg, operations: { lifts: { ...cfg.operations.lifts, enabled: false }, snow: { ...cfg.operations.snow, enabled: false } } };
+  const off = renderSkiPage({ ...snap, config: offCfg });
+  assert.doesNotMatch(off.replace(/<script[\s\S]*?<\/script>/g, ""), /Stredisko hlási|intermaps|Kärnten Werbung|Hlásenia stredísk/);
+  const liftsOnly = render.renderSki({ ...snap, config: { ...cfg, operations: { ...cfg.operations, snow: { ...cfg.operations.snow, enabled: false } } } }, at(10));
+  assert.match(report(0, liftsOnly), /<b>7<\/b> z 23/);
+  assert.doesNotMatch(report(0, liftsOnly), /Sneh podľa strediska|Kärnten Werbung/);
+});
+
+test("otvorená stránka: obnova načíta lanovky znova z prehliadača, snehovú správu nechá; zlyhaná mapa nechá staršie hlásenie", async () => {
+  const ops = operationsFor();
+  const stale = snapshotFor(() => ({}), at(10), DAY, {}, null, ops);
+  const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+  const range = (key: HorizonKey) => requestDates(cfg, key, DAY);
+  const answers = new Map<string, unknown>([
+    [horizonUrl(cfg, "now", DAY), response(range("now").startDate, range("now").endDate)],
+    [horizonUrl(cfg, "short", DAY), response(range("short").startDate, range("short").endDate)],
+    [horizonUrl(cfg, "long", DAY), response(range("long").startDate, range("long").endDate, () => ({}), cfg.horizons.long.expectedMembers)],
+    [liftsUrl(cfg, BKK) as string, liftsFeed(Array(20).fill("open"), Array(30).fill("open"), "2027-01-15T11:30:00")],
+    [liftsUrl(cfg, TURRACH) as string, liftsFeed(["open", "closed"], ["open"], "2027-01-15T11:31:00")],
+    [liftsUrl(cfg, FALKERT) as string, { message: "Wartung" }],
+  ]);
+  const page = bootPage(stale, at(12), async (url) => (answers.has(url) ? ok(answers.get(url)) : { ok: false, status: 404, json: async () => ({}) }));
+  for (let i = 0; i < 20; i++) await page.settle();
+  assert.equal(page.el("sk-status").hidden, true, String(page.el("sk-status").textContent));
+  for (const r of cfg.resorts) assert.equal(page.calls.filter((u) => u === liftsUrl(cfg, r)).length, 1, r.id);
+  assert.ok(!page.calls.includes(cfg.operations.snow.url), "prehľad snehu prehliadač nečíta");
+  const html = String(page.el("sk-main").innerHTML);
+  const report = (index: number) => resortHtml(html, index).split("<h3>Stredisko hlási</h3>")[1].split("<h3>Predpoveď")[0];
+  assert.match(report(0), /<b>20<\/b> z 20/);
+  assert.match(report(0), /naposledy zmenené dnes 11:30 · sneh .*naposledy zmenené dnes 04:04/);
+  assert.match(report(0), /hore <b>80 cm<\/b>/);
+  // Falkert's feed answered in another shape, Hochrindl's not at all: both keep what the snapshot had.
+  assert.match(report(1), /<b>0<\/b> z 3/);
+  assert.match(report(3), /<b>1<\/b> z 8/);
+  // Turracher Höhe had no report and now has one.
+  assert.match(report(2), /<b>1<\/b> z 2/);
 });

@@ -9,7 +9,8 @@
  *
  * Since step 11b the page is one block per resort: the weather "now" at the base, middle and top
  * station, the days ahead with the same three columns, the powder alert, the avalanche level and the
- * hourly chart. The good / fair / bad shares and the ten-day outlook are no longer drawn (the owner's
+ * hourly chart. Since step 11c it also carries what the resort itself reports: open lifts and pistes
+ * and the snow depth of its snow report, each with its source and time. The good / fair / bad shares and the ten-day outlook are no longer drawn (the owner's
  * decision of 9 Dec 2026); the snapshot still carries them for the season log.
  *
  * In the chart colour follows the station: the top station is the first series colour, the base the
@@ -454,12 +455,61 @@ function daysSwitch(near, all) {
   return `<span class="sk-switch"><label for="sk-d3">${near}${NB}dni</label><label for="sk-d5">${all}${NB}dní</label></span>`;
 }
 
+/** "7 z 23", with what is being prepared and what the feed does not know. */
+function countText(t) {
+  const notes = [t.preparing ? `${t.preparing} sa pripravuje` : "", t.unknown ? `${t.unknown} bez údaja` : ""].filter(Boolean);
+  return `<b>${t.open}</b> z ${t.total}${notes.length ? ` <small>${notes.join(" · ")}</small>` : ""}`;
+}
+
 /**
- * Everything about one resort: the powder headline, "now", the avalanche line, the days ahead, the
- * hourly chart and the links. `days` is the first lift day from the first horizon (ICON-D2) followed
+ * "Stredisko hlási" (step 11c): how many lifts and pistes run and the snow depth of the resort's own
+ * snow report - the resort's word, not the model's, each with its source and the time the resort last
+ * changed it (which may be long ago for a resort that has not opened yet; the time says so). A part
+ * that never arrived is "bez hlásenia", never a zero. Nothing when both sources are switched off.
+ */
+function reportBlock(resort, ops, cfg, nowMs) {
+  const src = cfg.operations;
+  if (!src || (!src.lifts.enabled && !src.snow.enabled)) return "";
+  const e = ops && ops.resorts ? ops.resorts[resort.id] : null;
+  const ids = resort.operations || {};
+  const when = (ms) => (has(ms) ? `naposledy zmenené ${esc(clockLabel(ms, nowMs, cfg.timezone))}` : "čas zmeny neuvedený");
+  const none = `<span class="sk-none">bez hlásenia</span>`;
+  const row = (label, value) => `<tr><th scope="row">${label}</th><td>${value}</td></tr>`;
+  const link = (url, name) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(name)}</a>`;
+  let rows = "";
+  const sources = [];
+  if (src.lifts.enabled && ids.intermaps) {
+    const st = e ? e.status : null;
+    rows += st
+      ? row("Lanovky a vleky v prevádzke", countText(st.lifts)) + row("Otvorené zjazdovky", st.slopes.total ? countText(st.slopes) : DASH)
+      : row("Lanovky a zjazdovky", none);
+    sources.push(`lanovky a zjazdovky ${link(src.lifts.site.replace("{id}", ids.intermaps), src.lifts.name)}${st ? `, ${when(st.updatedAtMs)}` : ""}`);
+  }
+  if (src.snow.enabled && has(ids.kaerntenId)) {
+    const sn = e ? e.snow : null;
+    if (sn) {
+      const depths = [has(sn.mountainCm) ? `hore <b>${num(sn.mountainCm)}${NB}cm</b>` : "", has(sn.valleyCm) ? `dole <b>${num(sn.valleyCm)}${NB}cm</b>` : ""].filter(Boolean);
+      rows += row("Sneh podľa strediska", depths.length ? depths.join(" · ") : `<span class="sk-none">výšku neuvádza</span>`);
+      if (sn.lastSnowDate) rows += row("Naposledy snežilo", esc(dayLabel(sn.lastSnowDate)));
+    } else {
+      rows += row("Sneh podľa strediska", none);
+    }
+    sources.push(`sneh ${link(src.snow.url, src.snow.name)}${sn ? `, ${when(sn.updatedAtMs)}` : ""}`);
+  }
+  if (!rows) return "";
+  return (
+    `<h3>Stredisko hlási</h3>` +
+    `<table class="sk-lv sk-rep"><caption>${esc(resort.name)}: čo hlási stredisko</caption><tbody>${rows}</tbody></table>` +
+    `<p class="sk-src">Zdroj: ${sources.join(" · ")}</p>`
+  );
+}
+
+/**
+ * Everything about one resort: the powder headline, "now", the avalanche line, what the resort
+ * reports, the days ahead, the hourly chart and the links. `days` is the first lift day from the first horizon (ICON-D2) followed
  * by the later days of the second (IFS) - the best model for each day, never two in one row.
  */
-function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, nowMs, near) {
+function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, ops, nowMs, near) {
   const season = seasonNote(resort, H.now.dates[0]);
   return (
     `<section class="sk-resort" id="sk-r-${esc(resort.id)}">` +
@@ -468,6 +518,7 @@ function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, nowMs, nea
     powderFlag(days, cfg, nowMs) +
     nowTable(resort, nowEntry, cfg, ava, nowMs) +
     avalancheLine(ava, resort, H.now.dates[0], nowMs, cfg) +
+    reportBlock(resort, ops, cfg, nowMs) +
     `<h3>Predpoveď ${days.length > near ? daysSwitch(near, days.length) : ""}</h3>` +
     daysTable(resort, days, cfg, nowMs, near) +
     hourlyChart(resort, shortEntry.hourly, H.short.dates, cfg) +
@@ -501,7 +552,10 @@ function method(cfg) {
     `<p><b>Prašan</b> je aspoň ${p.thresholdCm}${NB}cm nového snehu pri hornej stanici do ${p.windowHour}:00. Percento vychádza z predpovedaného úhrnu a z toho, ako sa predpovede s rovnakým predstihom trafili v minulých zimách na staniciach, kde sa nový sneh meria. <b>POWDER ALERT</b> svieti od ${Math.round(p.alert.minProb * 100)}${NB}% na prvé ${alertDays} dni, <b>POWDER POZOR</b> a <b>POWDER VÝHĽAD</b> ďalej. „Okolo“ je stredná hodnota, „až“ hodnota, pod ktorou ostane deväť z desiatich prípadov; suchý, vlhší alebo mokrý sneh je podľa teploty počas sneženia (do ${num(st.dryC)}${NB}°C, do ${num(st.wetC)}${NB}°C, teplejšie).</p>` +
     avalanche +
     `<p><b>Modely:</b> „Teraz“ a prvý deň sú z nemeckého modelu ICON-D2 s mriežkou 2,2${NB}km, ďalšie dni z európskeho ECMWF IFS s mriežkou 9${NB}km. Čím ďalej, tým je predpoveď menej istá; štvrtý a piaty deň berte ako výhľad.</p>` +
-    `<p><b>Čo predpoveď nevie:</b> či je stredisko otvorené, koľko snehu je na zjazdovke a či je upravená alebo technicky zasnežená. Na to slúžia snehová správa a webkamera. Chýbajúce údaje sa nikdy nepočítajú ako nula – políčko ostane prázdne.</p>` +
+    (cfg.operations && (cfg.operations.lifts.enabled || cfg.operations.snow.enabled)
+      ? `<p><b>Stredisko hlási</b> nie je predpoveď, ale to, čo stredisko samo zverejnilo: počet lanoviek a vlekov v prevádzke a otvorených zjazdoviek z jeho interaktívnej mapy (${esc(cfg.operations.lifts.name)}; ráta sa všetko, čo mapa uvádza, aj detské pásy a lyžiarske trasy) a výšku snehu zo snehovej správy (${esc(cfg.operations.snow.name)}). Pri každom je čas, kedy to stredisko naposledy zmenilo – starý dátum pri stredisku, ktoré ešte neotvorilo, znamená, že odvtedy nič nehlásilo. Na ďalšie dni sa prevádzka predpovedať nedá.</p>`
+      : "") +
+    `<p><b>Čo predpoveď nevie:</b> či je stredisko otvorené, koľko snehu je na zjazdovke a či je upravená alebo technicky zasnežená. Na to slúžia hlásenie strediska, snehová správa a webkamera. Chýbajúce údaje sa nikdy nepočítajú ako nula – políčko ostane prázdne.</p>` +
     `</details>`
   );
 }
@@ -542,7 +596,7 @@ function renderSki(snapshot, nowMs, view = {}) {
         // The first day from the first horizon when both start on the same day, the rest from the second.
         const first = nowEntry.days[0] && shortEntry.days[0] && nowEntry.days[0].date === shortEntry.days[0].date ? [nowEntry.days[0]] : [];
         const days = [...first, ...shortEntry.days.slice(first.length)];
-        return resortBlock(r, nowEntry, shortEntry, days, H, cfg, ava, nowMs, near);
+        return resortBlock(r, nowEntry, shortEntry, days, H, cfg, ava, snapshot.operations || null, nowMs, near);
       })
       .join("") +
     `</div>` +
@@ -646,7 +700,26 @@ async function refresh() {
     } catch {
       avalanche = null;
     }
-    const next = buildSkiSnapshot(responses, cfg, Date.now(), avalanche);
+    // What the resorts report is an extra as well. The lift feed allows any origin and is read again;
+    // the snow report does not, so it stays as the generator read it. Whatever fails keeps its
+    // earlier report, which carries its own time.
+    const lifts = cfg.operations ? cfg.operations.lifts : null;
+    const status = {};
+    if (lifts && lifts.enabled && lifts.browser) {
+      await Promise.all(
+        cfg.resorts.map(async (r) => {
+          const url = liftsUrl(cfg, r);
+          if (!url) return;
+          try {
+            status[r.id] = parseLifts(await getJson(url), cfg.timezone);
+          } catch {
+            // The earlier report stays.
+          }
+        })
+      );
+    }
+    const operations = buildOperations(cfg, status, null, state.snapshot.operations || null);
+    const next = buildSkiSnapshot(responses, cfg, Date.now(), avalanche, operations);
     if (seq !== state.seq) return;
     state.snapshot = next;
     state.error = null;
