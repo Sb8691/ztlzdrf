@@ -80,7 +80,7 @@ konfigurácie uloženej v snímke.
 | LWD Kärnten cez [avalanche.report](https://avalanche.report/) | lavínový stupeň (CAAML v6) | CC BY 4.0 | pätička |
 | LWD Kärnten, staničné súbory SMET | merania Turracherhöhe a Falkert na kalibráciu | bez zverejnenej licencie, majiteľ požiadal o súhlas 16. 10. 2026 | neuvádza sa |
 | [intermaps](https://www.intermaps.com/) – interaktívne mapy stredísk (`winter.intermaps.com/<stredisko>/data`) | otvorené lanovky a zjazdovky | bez zverejnenej licencie, robots.txt cestu zakazuje; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na mapu) a pätička |
-| [Kärnten Werbung](https://www.kaernten.at/service/wetter/schneeberichte) – prehľad snehových správ | výška snehu hore a dole, posledné sneženie | podmienky webu žiadajú písomný súhlas; rozhodnutie majiteľa 9. 12. 2026, žiadosť o súhlas pripravená | pri stredisku (odkaz na prehľad) a pätička |
+| [Kärnten Werbung](https://www.kaernten.at/service/wetter/schneeberichte) – prehľad snehových správ | výška snehu hore a dole, posledné sneženie | podmienky webu žiadajú písomný súhlas – **udelený e-mailom 9. 12. 2026** (Kärnten Werbung, Stabsstelle Brand-Management, odpoveď na žiadosť majiteľa; e-mail má majiteľ) | pri stredisku (odkaz na prehľad) a pätička |
 | [foto-webcam.eu](https://www.foto-webcam.eu/) | aktuálne obrázky webkamier (Bad Kleinkirchheim, Falkert, Turracher Höhe) | vloženie výslovne povolené v „Webcam-Infos“ každej kamery: obrázok je odkaz na kameru, pomer 16:9 bez orezu, zdroj www.foto-webcam.eu ako odkaz | pod obrázkami a v pätičke |
 | OpenStreetMap | súradnice staníc lanoviek | ODbL | – |
 
@@ -239,10 +239,10 @@ dátumom sú v METODIKA §2.
 
 **Čaká na majiteľa:**
 
-- **Súhlas intermaps a Kärnten Werbung (krok 11c)** – stránka od 9. 12. 2026 ukazuje ich údaje so zdrojom
-  a odkazom, ale ani jeden zdroj nemá zverejnené povolenie (METODIKA §4.10). Poslať obe žiadosti o súhlas
-  (texty pripravil Fable 9. 12. 2026) a zapísať sem odpoveď; pri odmietnutí alebo na požiadanie vypnúť
-  zdroj v `src/config.ts` (`operations.lifts.enabled` / `operations.snow.enabled`).
+- **Súhlas intermaps (krok 11c)** – stránka od 9. 12. 2026 ukazuje počty lanoviek a zjazdoviek z jeho máp
+  so zdrojom a odkazom, ale intermaps nemá zverejnené povolenie (METODIKA §4.10). Čaká sa na odpoveď na
+  žiadosť majiteľa (office@intermaps.com); zapísať ju sem a pri odmietnutí alebo na požiadanie vypnúť zdroj
+  v `src/config.ts` (`operations.lifts.enabled`). Kärnten Werbung súhlasil 9. 12. 2026 (tabuľka zdrojov).
 
 - **LWD Kärnten** – odpoveď na žiadosť zo 16. 10. 2026 (staničné dáta Turracherhöhe 2900265 a Falkert
   2900240 a odvodené čísla v `data/`; Abteilung 3, abt3.katastrophenschutz@ktn.gv.at). Dovtedy sa surové

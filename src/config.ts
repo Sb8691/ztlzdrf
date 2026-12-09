@@ -229,8 +229,9 @@ export const SKI_CONFIG = {
    * interactive piste maps intermaps runs for all four resorts (JSON, CORS open), and the snow depth of
    * the resorts' snow reports from Kärnten Werbung's overview (HTML, no CORS: the generator only).
    * Neither source publishes a licence for reuse; the owner chose them on 9 Dec 2026 with the source
-   * named and linked on the page and a written request for consent sent to both. `enabled: false`
-   * takes a source off the page and stops every request to it - the switch for a refusal.
+   * named and linked on the page and asked both for consent. Kärnten Werbung gave it by e-mail the
+   * same day; intermaps has not answered yet. `enabled: false` takes a source off the page and stops
+   * every request to it - the switch for a refusal.
    * Both sources stamp a report with the local time the resort last changed it, not with the time it
    * was last confirmed (9 Dec 2026: Bad Kleinkirchheim's lift status dated the day before while its
    * snow report was from that morning), so an old stamp does not mean a wrong state and the page shows
