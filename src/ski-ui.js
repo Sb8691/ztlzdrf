@@ -618,6 +618,10 @@ function cmText(v) {
   return `${num(v, v < 10 ? 1 : 0)}${NB}cm`;
 }
 
+/** From how much new snow during the lift hours a day's tab names it (cm, as the tab would write it);
+ * a dusting under it leaves the tab with the temperatures, like a day without snow (the owner, step 16). */
+const TAB_SNOW_MIN_CM = 1;
+
 /** A line's value at an instant: its point there, else the value on the straight line the chart draws
  * between the two points around it; null outside the line or across a gap. */
 function along(s, t) {
@@ -662,8 +666,9 @@ function stepWord(stepH) {
  * hours from the opening to the close - each value only on the stamps its model itself gives
  * (modelStepH, onStep): Open-Meteo fills the hours between a coarser model's stamps, and those are left
  * out, not drawn. `temp`, `base`, `gust` and `wind` are lines `{ times, data, coarse, lead, trail }` -
- * the temperature at the top and at the base and the gusts on the model's own step, the mean wind on the
- * step of the model its pressure levels come from. A line whose first stamp is after the opening (a
+ * the temperature at the top and at the base, the gusts and the mean wind, all on the model's own step
+ * (the mean wind is the cell's 10 m wind since step 16, from the same model as the gusts; until then it
+ * came from pressure levels and had their step). A line whose first stamp is after the opening (a
  * three-hourly day's is at 10:00 for lifts that open at 9:00) does not start in the middle of the chart
  * as if an hour were missing: `lead` is where the straight line from the model's stamp before the
  * opening crosses the opening, `{ t, v }`, and `trail` the same at the close - the chart's edge cutting
@@ -671,7 +676,8 @@ function stepWord(stepH) {
  * summary). `falls` are the bars of "Zrážky": one per hour, or
  * one per step of a coarser model with the hours it holds (cut to the lift hours) - the water of its
  * snow hours and of its rain hours, and the new snow in cm. `vis` are the visibility's cells, on the
- * coarser of the two steps. The rest sums the day up for its tab and its label, from those same marks.
+ * coarser of the model's step and the step of the pressure levels that say whether the top is in cloud
+ * (another model's where the horizon's own has none). The rest sums the day up for its tab and its label, from those same marks.
  */
 function daySeries(d, H, cfg) {
   const L = d.lines;
@@ -685,10 +691,6 @@ function daySeries(d, H, cfg) {
   const drawn = [];
   for (let t = Math.ceil(openMs / HOUR_MS) * HOUR_MS; t <= closeMs; t += HOUR_MS) drawn.push(t);
   const stepS = (t) => modelStepH(hz, d.runAtMs, t);
-  // The wind and the cloud at station height come from pressure levels - of another model where the
-  // horizon's own has none; without them the wind is the model's own 10 m wind.
-  const levelStep = H[d.key].levelsFrom && hz.levels && hz.levels.stepH ? hz.levels.stepH : 1;
-  const stepW = (t) => Math.max(stepS(t), levelStep);
   // The model's nearest stamp outside the lift hours, `dir` hours at a time from `t`.
   const outside = (t, step, dir) => {
     for (let k = 1; k <= MAX_STEP_H; k++) if (onStep(t + dir * k * HOUR_MS, step(t + dir * k * HOUR_MS))) return t + dir * k * HOUR_MS;
@@ -715,7 +717,7 @@ function daySeries(d, H, cfg) {
   const temp = pick("topTempC", stepS);
   const base = pick("baseTempC", stepS);
   const gust = pick("gustKmh", stepS);
-  const wind = pick("windKmh", stepW);
+  const wind = pick("windKmh", stepS);
 
   // The hours that end within the lift hours, each with the step its model has there: an hour of an
   // hourly stretch is a bar, the hours of one coarser step are one bar together.
@@ -746,9 +748,13 @@ function daySeries(d, H, cfg) {
   const fallKnown = falls.length > 0 && falls.every((f) => f.known);
   const total = (key) => (fallKnown ? round3(falls.reduce((a, f) => a + f[key], 0)) : null);
 
+  // The cloud at the station's height comes from pressure levels - of another model where the
+  // horizon's own has none - and the visibility is drawn on the coarser of the two steps.
+  const levelStep = H[d.key].levelsFrom && hz.levels && hz.levels.stepH ? hz.levels.stepH : 1;
   const stepV = (t) => Math.max(stepS(t), levelStep);
+  const visAt = cfg.weather.visibility ? drawn.filter((t) => onStep(t, stepV(t))) : [];
   const vis = cfg.weather.visibility
-    ? spansOf(drawn.filter((t) => onStep(t, stepV(t))), openMs, closeMs).map((c) => ({
+    ? spansOf(visAt, openMs, closeMs).map((c) => ({
         ...c,
         ...visibilityOf({ inCloud: at("topInCloud", c.t), precipMm: at("precipMm", c.t), tempC: at("topTempC", c.t), visibilityM: at("visibilityM", c.t) }, cfg),
         m: at("visibilityM", c.t),
@@ -776,9 +782,9 @@ function daySeries(d, H, cfg) {
     // The coarsest step the day's own model has in it (0: hourly throughout), and from which hour.
     surfaceStep: temp.coarse,
     surfaceFromMs: temp.coarse ? drawn.find((t) => stepS(t) > 1) : null,
-    // The same for the wind and the visibility, which follow the model of the pressure levels.
-    windStep: wind.coarse,
-    windFromMs: wind.coarse ? drawn.find((t) => stepW(t) > 1) : null,
+    // The same for the visibility, which also follows the model of the pressure levels.
+    sightStep: visAt.some((t) => stepV(t) > 1) ? Math.max(...visAt.map(stepV)) : 0,
+    sightFromMs: visAt.some((t) => stepV(t) > 1) ? drawn.find((t) => stepV(t) > 1) : null,
   };
 }
 
@@ -905,9 +911,9 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
     ...(shared.valleyMax
       ? [{ svg: valley.map((t, k) => `<text class="sk-valley" x="${x0}" y="${VALLEY_Y + k * LINE_H}">${esc(t)}</text>`).join(""), height: VALLEY_Y + (shared.valleyMax - 1) * LINE_H + VALLEY_AFTER }]
       : []),
-    // The mean wind at the station's height is the line; the gusts are a band from it up, its part
-    // above the day rules' limits amber and orange. Where the model's gust is under the mean wind
-    // (it is the cell's, 10 m above its ground) the band is empty and only the gusts' thin line shows.
+    // The mean wind is the line; the gusts are a band from it up, its part above the day rules' limits
+    // amber and orange. Both are the cell's, 10 m above the model's ground (step 16), so the gusts are
+    // never under the mean wind; the band would be empty there and only the gusts' thin line show.
     // The band follows the two lines as drawn, so it holds where both have a point or a line between two -
     // from the chart's edge on where both come in from a stamp before the opening.
     panel(
@@ -1228,7 +1234,7 @@ function tabName(isoDate) {
  * for resortDays' days and under it the chart of the open one. The first tab is "Dnes" - "Zajtra" once
  * the lifts have closed - the others a short weekday and the date. A tab sums its day up from the marks
  * its chart draws: the day's sky as a pictogram and the new snow during the lift hours in centimetres -
- * the top's lowest and highest temperature when none falls - and a warning dot when the gusts pass the
+ * the top's lowest and highest temperature when less than TAB_SNOW_MIN_CM falls - and a warning dot when the gusts pass the
  * day rules' upper limit or it rains at the top. A day of the coarser model looks the same (step 15c: the
  * word "výhľad" is gone from the tab and the chart); the line under its chart names its model.
  *
@@ -1275,14 +1281,15 @@ function daysSection(resort, days, page, cfg, nowMs, widthPx) {
     const T = S ? S.tempRange : null;
     const same = T && num(T.min) === num(T.max);
     // A narrow tab has the short form of the temperatures (the stylesheet picks one), never a shorter name.
+    const snowy = !!S && has(S.snowCm) && Math.round(S.snowCm * 10) / 10 >= TAB_SNOW_MIN_CM;
     const value = !S
       ? DASH
-      : S.anySnow
+      : snowy
         ? esc(cmText(S.snowCm))
         : T
           ? `<span class="sk-ds-long">${esc(range(T.min, T.max, "°C"))}</span><span class="sk-ds-short">${same ? num(T.min) : `${num(T.min)}/${num(T.max)}`}°</span>`
           : DASH;
-    const said = !S ? "bez údajov" : S.anySnow ? `nový sneh ${cmText(S.snowCm)}` : T ? `teplota hore ${range(T.min, T.max, "°C")}` : "";
+    const said = !S ? "bez údajov" : snowy ? `nový sneh ${cmText(S.snowCm)}` : T ? `teplota hore ${range(T.min, T.max, "°C")}` : "";
     const title = [dayName(d.date, nowMs, cfg), sky ? SKY_WORD[sky] : "", said, warn.length ? `pozor: ${warn.join(", ")}` : ""].filter(Boolean).join(" · ");
     return (
       `<label class="sk-dt ${classes("sk-dt", k)}" for="sk-d${own[k]}" title="${esc(title)}">` +
@@ -1301,15 +1308,16 @@ function daysSection(resort, days, page, cfg, nowMs, widthPx) {
       const run = d.runAtMs ? `, beh ${clockLabel(d.runAtMs, nowMs, tz)}` : "";
       note = `Model ${d.model}${run}.`;
       if (outlook) {
-        // Which of the day's values the model gives only at a coarser step - drawn at that step, with dots.
-        const sight = cfg.weather.visibility ? " a viditeľnosť" : "";
+        // Which of the day's values the model gives only at a coarser step - drawn at that step, the
+        // lines with dots. The visibility's cells have their own step (the pressure levels'), named
+        // where it is coarser than the lines'.
         const between = "; hodiny medzi nimi sa nedopočítavajú.";
         const steps = S.surfaceStep
           ? S.surfaceFromMs === S.drawn[0]
             ? ` Hodnoty dáva v ${stepWord(S.surfaceStep)} kroku (body na čiarach)${between}`
-            : ` Od ${clockOf(S.surfaceFromMs, tz)} dáva hodnoty v ${stepWord(S.surfaceStep)} kroku${S.windFromMs === S.drawn[0] ? `, vietor${sight} celý deň` : ""} (body na čiarach)${between}`
-          : S.windStep
-            ? ` Vietor${sight} dáva v ${stepWord(S.windStep)} kroku (body na čiare)${between}`
+            : ` Od ${clockOf(S.surfaceFromMs, tz)} dáva hodnoty v ${stepWord(S.surfaceStep)} kroku${S.sightFromMs === S.drawn[0] ? `, viditeľnosť celý deň` : ""} (body na čiarach)${between}`
+          : S.sightStep
+            ? ` Viditeľnosť dáva v ${stepWord(S.sightStep)} kroku${between}`
             : "";
         note = `Model ${d.model}${run} – menej presný.${steps}`;
       }

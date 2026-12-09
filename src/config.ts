@@ -126,8 +126,8 @@ export const SKI_RESORTS = [
  * short-range model with a winter archive, so its POWDER_SNEH probability is verified (BSS 0.34 one
  * day ahead, METODIKA §4); AROME has no archive and cannot be checked.
  *
- * `levels` (step 11a) names the pressure levels a deterministic horizon reads the wind and the cloud
- * at station height from. ICON-D2 carries them itself; Open-Meteo's 9 km IFS has none, so that
+ * `levels` (step 11a) names the pressure levels a deterministic horizon reads the cloud at station
+ * height from (until step 16 the mean wind too; that is the cell's 10 m wind now, like the gust). ICON-D2 carries them itself; Open-Meteo's 9 km IFS has none, so that
  * horizon asks the same model's 0.25° product for them (verified live 2026-12-09: ICON-D2 900, 850,
  * 800 and 700 hPa to 48 h; ecmwf_ifs025 925, 850 and 700 hPa; ecmwf_ifs none).
  *
@@ -138,7 +138,7 @@ export const SKI_RESORTS = [
  * its run and three-hourly from there on (past +90 h the visibility runs straight between the
  * three-hourly stamps and the precipitation comes in equal thirds; ECMWF documents the same step for its
  * high-resolution run, and six-hourly only past +144 h, beyond the days the page draws); the 0.25° IFS,
- * where the wind and the cloud at station height come from, is three-hourly from the start (its
+ * where the cloud at station height comes from, is three-hourly from the start (its
  * meta.json: temporal_resolution_seconds 10800). The three-hourly stamps are 00, 03, ... UTC. ICON-D2 is
  * hourly throughout and carries neither.
  */

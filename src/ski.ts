@@ -6,7 +6,7 @@ import { SKI_CONFIG, type SkiConfig } from "./config.js";
 import { fetchJson } from "./fetch-json.js";
 import { fetchOperations, type Operations } from "./operations.js";
 import { appendForecastLog, buildForecastLog, fetchStationResponses, type Responses, type StationResponses } from "./prospective.js";
-import { avalancheCurrent, avalancheDates, avalancheUrl, buildSkiSnapshot, HORIZON_KEYS, firstSkiDate, horizonUrl, levelsUrl, localDateOf, metaUrl, parseAvalanche, SKI_SNAPSHOT_VERSION, snapshotStale } from "./ski-core.js";
+import { avalancheCurrent, avalancheDates, avalancheUrl, buildSkiSnapshot, HORIZON_KEYS, firstSkiDate, horizonUrl, levelsUrl, localDateOf, metaUrl, parseAvalanche, SKI_SNAPSHOT_VERSION, snapshotStale, windOverGust } from "./ski-core.js";
 import { renderSkiPage } from "./ski-page.js";
 
 /**
@@ -78,8 +78,8 @@ export function readSnapshot(path: string = SNAPSHOT_PATH): SkiSnapshot | null {
 
 /** Sequential on purpose: Open-Meteo answers a burst of parallel requests with an error body under
  * HTTP 200. The run metadata is best effort - without it the page just omits the run time. So are
- * the pressure levels a horizon takes from another model (step 11a): without them the weather table
- * shows the 10 m wind and names no station "in cloud". */
+ * the pressure levels a horizon takes from another model (step 11a): without them no station is named
+ * "in cloud" (the wind has not come from them since step 16). */
 export async function fetchSkiResponses(cfg: SkiConfig = SKI_CONFIG, nowMs = Date.now()): Promise<Responses> {
   const first = firstSkiDate(nowMs, cfg);
   const responses: Responses = {};
@@ -97,7 +97,7 @@ export async function fetchSkiResponses(cfg: SkiConfig = SKI_CONFIG, nowMs = Dat
       try {
         levels = await fetchJson<unknown>(url, { timeoutMs: 60_000, retries: 1 });
       } catch (err) {
-        console.warn(`Tlakové hladiny (${key}) sa nepodarilo stiahnuť (${err instanceof Error ? err.message : String(err)}) – vietor a oblačnosť vo výške staníc budú z prízemných hodnôt.`);
+        console.warn(`Tlakové hladiny (${key}) sa nepodarilo stiahnuť (${err instanceof Error ? err.message : String(err)}) – stránka nebude vedieť, či je stanica v oblaku.`);
       }
     }
     responses[key] = { data, meta, levels };
@@ -160,6 +160,15 @@ async function logForecasts(snapshot: SkiSnapshot, responses: Responses, cfg: Sk
   console.log(written ? `Predpoveď zapísaná do ${path}${stations ? "" : " (bez staníc)"}.` : `${path} už má riadok z tohto načítania.`);
 }
 
+/** The check of step 16 on the answers just fetched: how many stamps have the model's 10 m wind above
+ * its gust (windOverGust). The page shows such a wind cut to the gust; this line is where it is seen. */
+export function windCheckLine(responses: Responses, cfg: SkiConfig): string {
+  const { stamps, over } = windOverGust(responses, cfg);
+  if (!over.length) return `Vietor: priemer (10 m) nie je nad nárazmi v žiadnom z ${stamps} údajov oboch modelov.`;
+  const worst = over.reduce((a, b) => (b.windKmh - b.gustKmh > a.windKmh - a.gustKmh ? b : a));
+  return `Vietor: priemer (10 m) je nad nárazmi v ${over.length} z ${stamps} údajov – stránka ho tam orezáva na nárazy. Najviac ${worst.resort} (${worst.role === "top" ? "hore" : "dole"}, ${worst.model}) ${new Date(worst.tMs).toISOString()}: ${worst.windKmh} oproti ${worst.gustKmh} km/h.`;
+}
+
 function logSummary(s: SkiSnapshot): void {
   const ops = s.operations;
   if (ops) {
@@ -215,6 +224,7 @@ async function main(): Promise<void> {
       snapshot = buildSkiSnapshot(responses, cfg, now, avalanche, operations);
       writeIfChanged(SNAPSHOT_PATH, `${JSON.stringify(snapshot)}\n`);
       console.log(`Stiahnuté z Open-Meteo${avalanche ? " a lavínová správa" : ""}, snímka uložená.`);
+      console.log(windCheckLine(responses, cfg));
       try {
         const logDir = logDirFor(now, cfg);
         if (logDir === OFF_SEASON_LOG_DIR) console.log(`Mimo sezóny logu (november až apríl): riadok ide do ${logDir}, nie do data/prospective/.`);

@@ -30,7 +30,9 @@
  * re-computes temperature for the given height. Precipitation, gusts and sunshine are the model
  * cell's values, identical for a resort's base and top. So whether a millimetre falls as rain or as
  * snow at a station is decided here, from that station's temperature, and the gust is the cell's
- * 10 m gust - an exposed summit sees more.
+ * 10 m gust - an exposed summit sees more. The mean wind beside it is the same cell's 10 m wind (step
+ * 16; meanWind): until then it was read between pressure levels at the station's height, the wind of
+ * the free air, which is often above a gust taken 10 m over the model's ground.
  */
 
 export const HOUR_MS = 3_600_000;
@@ -47,12 +49,13 @@ export const DET_EXTRA_VARS = ["cloud_cover_low", "relative_humidity_2m"];
  * day); a response without it still parses, and its days then carry no cover. */
 export const COVER_VARS = ["snow_depth"];
 /** The page's own requests for the deterministic horizons also ask for the cell's total cloud cover
- * and 10 m wind (step 11a: the weather at three heights); the verification stations' do not. */
+ * and 10 m wind (step 11a; since step 16 the page's only mean wind); the verification stations' do not. */
 export const WEATHER_VARS = ["cloud_cover", "wind_speed_10m"];
-/** What is read at each pressure level, as `${field}_${hPa}hPa`: the wind and the cloud cover there,
- * and the level's height, which places a station between two levels. */
-export const LEVEL_FIELDS = ["wind_speed", "cloud_cover", "geopotential_height"];
-export const LEVEL_UNITS = { wind_speed: "km/h", cloud_cover: "%", geopotential_height: "m" };
+/** What is read at each pressure level, as `${field}_${hPa}hPa`: the cloud cover there and the level's
+ * height, which places a station between two levels. The wind of the levels is not asked for since
+ * step 16 (meanWind). */
+export const LEVEL_FIELDS = ["cloud_cover", "geopotential_height"];
+export const LEVEL_UNITS = { cloud_cover: "%", geopotential_height: "m" };
 
 export function levelVars(hPa) {
   return hPa.flatMap((l) => LEVEL_FIELDS.map((f) => `${f}_${l}hPa`));
@@ -257,7 +260,7 @@ export function horizonUrl(cfg, key, firstDate) {
 
 /** The same request as the horizon makes, for any list of points (the prospective log asks for the
  * verification stations this way, so their numbers are produced exactly like the resorts'). With
- * `weather` a deterministic horizon also asks for what only the weather table reads: the cell's cloud
+ * `weather` a deterministic horizon also asks for what only the page's weather reads: the cell's cloud
  * and wind, the visibility when the horizon is the one cfg.weather.visibility reads it from (step 13:
  * ICON-D2 has none on Open-Meteo, IFS has), and the pressure levels when its own model carries them. */
 export function pointsUrl(cfg, key, firstDate, pts, weather = false) {
@@ -270,8 +273,8 @@ export function pointsUrl(cfg, key, firstDate, pts, weather = false) {
 /**
  * The pressure levels of a horizon whose own model has none on Open-Meteo (the 9 km IFS): the same
  * points and days from the model named in `levels.model`. Null when the horizon needs no such
- * request. The answer is an extra - without it the weather table falls back to the 10 m wind and
- * names no station "in cloud", and nothing else changes.
+ * request. The answer is an extra - without it no station is named "in cloud", and nothing else
+ * changes.
  */
 export function levelsUrl(cfg, key, firstDate) {
   const h = cfg.horizons[key];
@@ -392,13 +395,13 @@ export function parsePoints(json, what) {
 
 function checkLevelUnits(units, what) {
   for (const [k, got] of Object.entries(units)) {
-    const m = /^(wind_speed|cloud_cover|geopotential_height)_\d+hPa$/.exec(k);
+    const m = /^(cloud_cover|geopotential_height)_\d+hPa$/.exec(k);
     if (m && got && got !== LEVEL_UNITS[m[1]]) throw new Error(`Open-Meteo (${what}): ${k} prišlo v ${got}, očakávam ${LEVEL_UNITS[m[1]]}`);
   }
 }
 
 /** The pressure levels an hourly block carries, lowest level (highest pressure) first: for each its
- * wind (km/h), cloud cover (%) and height (m). Found from the response, not from a list. */
+ * cloud cover (%) and height (m). Found from the response, not from a list. */
 function levelColumns(hourly, length) {
   const hPa = Object.keys(hourly)
     .map((k) => /^geopotential_height_(\d+)hPa$/.exec(k))
@@ -407,7 +410,6 @@ function levelColumns(hourly, length) {
     .sort((a, b) => b - a);
   return hPa.map((l) => ({
     hPa: l,
-    wind: column(hourly, `wind_speed_${l}hPa`, length),
     cloud: column(hourly, `cloud_cover_${l}hPa`, length),
     height: column(hourly, `geopotential_height_${l}hPa`, length),
   }));
@@ -906,10 +908,10 @@ export function coverAnchors(points, cfg, firstDate) {
 // ---------------------------------------------------------------------------
 //
 // What differs between a resort's base and top station in the data: the temperature (the API
-// recomputes it for each height), hence rain or snow from the same precipitation, and the wind and
-// the cloud at the station's height (read between the model's pressure levels). Everything else is
-// the cell's. The wind and the "in cloud" test from pressure levels are estimates nothing here has
-// verified against stations.
+// recomputes it for each height), hence rain or snow from the same precipitation, and the cloud at
+// the station's height (read between the model's pressure levels). Everything else is the cell's -
+// since step 16 the mean wind too (meanWind). The "in cloud" test from pressure levels is an estimate
+// nothing here has verified against stations.
 
 export const LEVEL_ROLES = ["base", "top"];
 
@@ -959,18 +961,41 @@ function levelSource(point) {
   return point && point.levels && point.levels.length ? { levels: point.levels, idx: indexByTime(point.timesMs) } : null;
 }
 
+/**
+ * The mean wind the page shows beside the gust of hour `i` (step 16): the cell's 10 m wind
+ * (`wind_speed_10m`) - the same model and run, the same cell and the same 10 m over the model's ground
+ * as its gust (`wind_gusts_10m`), neither moved to the station's height. Until step 16 it was the wind
+ * read between pressure levels at the station's height: the wind of the free air, beside a gust from
+ * 10 m over the ground, so the "mean" was often above the "gusts" (Turracher Höhe on 9 Dec 2026:
+ * 56 km/h between 800 and 700 hPa, gusts 49 km/h, 10 m wind 22 km/h). The gusts are what the day rules
+ * and the calibrated curves read and were verified with, so they stay as they are and the mean wind
+ * comes to them, not they to it; no height correction is applied to either, because nothing here could
+ * verify one. The two still differ in time by the model's definition: the wind is the value at the
+ * stamp, the gust the highest of the hour that ends at it - which holds the stamp, so a model's own
+ * pair has gust >= wind.
+ *
+ * The safeguard: where the pair breaks that anyway, the mean wind is cut to the gust. In the answers of
+ * 9 Dec 2026 that was one stamp of 2 656, 7.7 over 5.8 km/h at a base station at 18:00 UTC of a past
+ * day - the start of an ICON-D2 run, where the API has that run's wind at the stamp but no gust of the
+ * hour before it from the same run. It is not the fix (the fix is the source above), the gust is never
+ * raised, and windOverGust counts the stamps it changes from the raw answers.
+ */
+function meanWind(member, i) {
+  const wind = member.wind ? member.wind[i] : null;
+  const gust = member.gust[i];
+  if (wind === null || wind === undefined) return null;
+  return gust !== null && gust !== undefined && wind > gust ? gust : wind;
+}
+
 /** One hour at one station: `member` is the station's own series, `lev` the pressure levels over it. */
 function levelHour(member, i, lev, ms, elevation, cfg) {
   const li = lev ? lev.idx.get(ms) : undefined;
-  const levelWind = li === undefined ? null : atHeight(lev.levels, "wind", li, elevation);
-  const surfaceWind = member.wind ? member.wind[i] : null;
   const hour = {
     tempC: member.temperature[i],
     precipMm: member.precipitation[i],
     cloudPct: member.cloud ? member.cloud[i] : null,
     levelCloudPct: li === undefined ? null : atHeight(lev.levels, "cloud", li, elevation),
-    windKmh: levelWind !== null ? levelWind : surfaceWind,
-    windFrom: levelWind !== null ? "level" : surfaceWind !== null ? "surface" : null,
+    windKmh: meanWind(member, i),
   };
   // In cloud whatever falls (the sky's "fog" only says so for a dry hour); null without the levels.
   const inCloud = hour.levelCloudPct === null ? null : hour.levelCloudPct >= cfg.weather.inCloudPct;
@@ -998,7 +1023,7 @@ export function daySky(skies, clouds, cfg) {
 
 /**
  * The hourly lines behind "now" at one station, for the stamps `timesMs`: temperature, the hour's
- * precipitation, wind at the station's height, the word for the sky and whether the station is in
+ * precipitation, the cell's 10 m wind (meanWind), the word for the sky and whether the station is in
  * cloud (step 13; null without pressure levels). A missing hour is null in every line.
  */
 export function levelHours(point, lev, elevation, timesMs, cfg, idx) {
@@ -1108,7 +1133,7 @@ function resortPoints(points, cfg, r) {
 
 /**
  * The hourly lines behind the lift-hours chart (step 12b), over [fromMs, toMs]:
- * temperature at the top and at the base, the wind at the top station's height, the cell's gust and
+ * temperature at the top and at the base, the cell's 10 m wind (meanWind), gust and
  * precipitation at the top, and what of that precipitation is snow at the top (snowCm); since step 13b
  * whether the top station is in cloud (`topInCloud`, as in levelHour) - and, added by addVisibility, the
  * visibility model's `visibilityM`. Since step 14 also what the day's word for the sky needs (liftDay):
@@ -1504,8 +1529,11 @@ export function buildOperations(cfg, status, snow, earlier = null) {
  * middle station (step 14: one chart instead of the table of three heights). 13 (9 Dec 2026): the
  * config in the snapshot names the steps of the short horizon's model (`steps`, `levels.stepH`); a
  * snapshot without them would have the chart of an outlook day draw the hours Open-Meteo fills in as
- * the model's own (step 15); `liftHourly` loses `sunS`, which only the day heads of step 14 read. */
-export const SKI_SNAPSHOT_VERSION = 13;
+ * the model's own (step 15); `liftHourly` loses `sunS`, which only the day heads of step 14 read.
+ * 14 (9 Dec 2026): `windKmh` (in `liftHourly` and behind "now") is the cell's 10 m wind on its model's
+ * own step, no longer the wind between pressure levels on theirs (step 16) - an older snapshot's would
+ * be drawn above its gusts, and hourly where the levels are three-hourly. */
+export const SKI_SNAPSHOT_VERSION = 14;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 
@@ -1569,8 +1597,8 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
     if (!h.ensemble && cfg.cover && h.model === cfg.cover.anchor && !anchors) {
       anchors = coverAnchors(points, cfg, firstDate);
     }
-    // Pressure levels from another model are an extra: an unreadable answer costs the wind and the
-    // cloud at station height, never the snapshot.
+    // Pressure levels from another model are an extra: an unreadable answer costs the cloud at station
+    // height, never the snapshot.
     let levPoints = null;
     if (!h.ensemble && h.levels && h.levels.model && responses[key].levels) {
       try {
@@ -1606,7 +1634,7 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
       runAtMs,
       publishedAtMs: publishedMs,
       powderLaw: law ? h.model : null,
-      /** The model the wind and the cloud at station height were read from, or null without levels. */
+      /** The model the cloud at station height was read from, or null without levels. */
       levelsFrom: h.ensemble || !h.levels ? null : h.levels.model ? (hasLevels(levPoints) ? h.levels.model : null) : hasLevels(points) ? h.model : null,
       dates: shownDates,
       grids: points.map((p) => p.grid),
@@ -1615,6 +1643,40 @@ export function buildSkiSnapshot(responses, cfg, fetchedAtMs, avalanche = null, 
   }
   addVisibility(horizons, parsed, cfg);
   return { version: SKI_SNAPSHOT_VERSION, fetchedAtMs, firstDate, config: cfg, horizons, avalanche, operations };
+}
+
+/**
+ * The check behind the mean wind (step 16): over the raw answers of the deterministic horizons, every
+ * resort's top and base point and every stamp that has both values, where the model's 10 m wind is
+ * above its gust of the same stamp - before meanWind's safeguard, which hides exactly these from the
+ * page. `stamps` is how many pairs were compared; `over` lists the broken ones, values as the API gave
+ * them. The generator prints it after every fetch; an empty `over` is the normal state, a long one
+ * means the two no longer come from one source and the safeguard is doing a fix's work.
+ *
+ * @returns {{ stamps: number, over: { key: string, model: string, resort: string, role: "top" | "base", tMs: number, windKmh: number, gustKmh: number }[] }}
+ */
+export function windOverGust(responses, cfg) {
+  const out = { stamps: 0, over: [] };
+  for (const key of HORIZON_KEYS) {
+    const h = cfg.horizons[key];
+    if (h.ensemble || !responses[key]) continue;
+    const points = parsePoints(responses[key].data, h.label);
+    cfg.resorts.forEach((resort, r) => {
+      LEVEL_ROLES.forEach((role) => {
+        const point = points[role === "top" ? 2 * r : 2 * r + 1];
+        const m = point ? point.members[0] : null;
+        if (!m) return;
+        point.timesMs.forEach((tMs, i) => {
+          const wind = m.wind[i];
+          const gust = m.gust[i];
+          if (wind === null || gust === null) return;
+          out.stamps++;
+          if (wind > gust) out.over.push({ key, model: h.model, resort: resort.id, role, tMs, windKmh: wind, gustKmh: gust });
+        });
+      });
+    });
+  }
+  return out;
 }
 
 /**
