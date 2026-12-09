@@ -40,9 +40,9 @@ const STYLES = `
   --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
   /* One colour, one meaning, in every chart (step 13c): blue is the top station, plum the base (apart
      from the blue also for red-green colour blindness: OKLab ΔE 13 simulated, 19 seen), the gusts a
-     see-through blue over the mean wind. In "Zrážky" (step 14c, the owner's choice) new snow is green
-     and rain a lighter blue: ΔE 22 for deuteranopia, 25 seen (dark: 21 and 24). */
-  --top: #2a78d6; --base: #934a85; --snow: #2f9e44; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
+     see-through blue over the mean wind. In "Zrážky" (step 14e, the owner's choice) new snow is white
+     with an outline - a neutral, told from rain by the hollow bar as well - and rain a lighter blue. */
+  --top: #2a78d6; --base: #934a85; --snow: #ffffff; --snow-edge: #5f6b75; --rain: #6aabf1; --gust: rgba(42, 120, 214, 0.16);
   /* Warning only: amber for "watch out", the darker orange for "bad" - gusts over the day rules'
      limits, reduced and poor visibility; the tiles' warning background and text. */
   --warn-1: #f3d9a8; --warn-2: #dc8f2e; --warn-2-text: #1d2125;
@@ -56,7 +56,7 @@ const STYLES = `
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
     --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
     --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
-    --top: #3987e5; --base: #a95f9b; --snow: #3ba556; --rain: #5a9ff0; --gust: rgba(57, 135, 229, 0.24);
+    --top: #3987e5; --base: #a95f9b; --snow: #e6ebef; --snow-edge: #e6ebef; --rain: #5a9ff0; --gust: rgba(57, 135, 229, 0.24);
     --warn-1: #5a4626; --warn-2: #c98330; --warn-2-text: #14171a;
     --warn-bg: #33291a; --warn-text: #e8c489;
     --vis-good: #2a3036;
@@ -156,18 +156,11 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 #sk-w3:focus-visible ~ .sk-grid label[for="sk-w3"], #sk-w5:focus-visible ~ .sk-grid label[for="sk-w5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The charts (step 14): drawn for the room they have; five days on a phone scroll inside the chart, not
-   the page. Over "Dnes" the day's head, in a grid with the plot's margins (step 14b: only there). */
+   the page. No head over "Dnes" since step 14f. */
 .sk-wx { min-width: 0; }
 .sk-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .sk-plot { max-width: 100%; }
 .sk-plot.sk-wide { max-width: none; }
-.sk-dheads { display: grid; align-items: start; margin: 0 0 4px; font-size: 0.74rem; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sk-dh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 14px; min-width: 0; overflow-wrap: break-word; }
-.sk-dh .sk-ico { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
-.sk-dh .sk-sky { color: var(--text); }
-.sk-dh b { color: var(--text); font-weight: 600; }
-.sk-dh .sk-over { margin: 1px 0; padding: 0 4px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-text); }
-.sk-dh .sk-alert { font-size: 0.66rem; }
 
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
 /* Straight under the resort's name, without a heading (step 14b). */
@@ -213,7 +206,7 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
 .sk-line.sk-base { stroke: var(--base); }
-.sk-bar.sk-snow { fill: var(--snow); }
+.sk-bar.sk-snow { fill: var(--snow); stroke: var(--snow-edge); stroke-width: 1; }
 .sk-bar.sk-rain { fill: var(--rain); }
 /* Wind (step 13c): the mean wind the main line, the gusts a band over it with a thin top edge. */
 .sk-line.sk-mean { stroke: var(--top); }
