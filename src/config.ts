@@ -30,12 +30,6 @@
  * from foto-webcam.eu, one high and one low, with the camera's own height. Ids and heights from the
  * site's camera list (webcam/include/metadata.php, 9 Dec 2026). A resort without such cameras has an
  * empty list and keeps only its `links.webcam`.
- *
- * `mid` is the third height of the weather table (step 11a, 9 Dec 2026): a real station between the
- * two where the lifts have one (the Kaiserburgbahn's middle station; the Kornockbahn's valley station
- * on the pass), else the midpoint of the main lift's line (Falkertlift, Kruckenlift). Positions from
- * the OpenStreetMap lift lines, heights from the resort's lift data where it gives one (1363 m), else
- * from the Copernicus 90 m terrain model at the point.
  */
 import { COVER_MODEL } from "./cover-model.js";
 import { POWDER_MODEL } from "./powder-model.js";
@@ -49,7 +43,6 @@ export const SKI_RESORTS = [
     shortName: "Bad Kleinkirchheim",
     base: { name: "Sonnwiesenbahn I", latitude: 46.8116, longitude: 13.7727, elevation: 1017 },
     top: { name: "Kaiserburgbahn II", latitude: 46.7835, longitude: 13.8267, elevation: 2043 },
-    mid: { name: "Kaiserburgbahn, medzistanica", latitude: 46.8, longitude: 13.8086, elevation: 1363 },
     links: {
       snowReport: "https://www.badkleinkirchheim.com/skigebiet/pisten-anlagen/",
       webcam: "https://www.badkleinkirchheim.com/info-kontakt/webcams/",
@@ -69,7 +62,6 @@ export const SKI_RESORTS = [
     shortName: "Falkert",
     base: { name: "Falkertlift, dolná stanica", latitude: 46.8639, longitude: 13.8323, elevation: 1840 },
     top: { name: "Falkertlift, horná stanica", latitude: 46.8702, longitude: 13.8192, elevation: 2107 },
-    mid: { name: "Falkertlift, stred trate", latitude: 46.867, longitude: 13.8258, elevation: 1969 },
     links: {
       snowReport: "https://www.bergfex.at/falkert/schneebericht/",
       webcam: "https://www.heidialm.at/de/service/wetter-und-webcams",
@@ -89,7 +81,6 @@ export const SKI_RESORTS = [
     shortName: "Turracher Höhe",
     base: { name: "Turrachbahn", latitude: 46.9416, longitude: 13.8901, elevation: 1396 },
     top: { name: "Kornockbahn", latitude: 46.9156, longitude: 13.8559, elevation: 2197 },
-    mid: { name: "Kornockbahn, dolná stanica (sedlo)", latitude: 46.9227, longitude: 13.8698, elevation: 1785 },
     links: {
       snowReport: "https://www.turracherhoehe.at/de/winter/bahnen-und-pisten",
       webcam: "https://www.turracherhoehe.at/de/aktuelles/webcams",
@@ -109,7 +100,6 @@ export const SKI_RESORTS = [
     shortName: "Hochrindl",
     base: { name: "Sonnenlift", latitude: 46.85, longitude: 13.978, elevation: 1476 },
     top: { name: "Kruckenlift", latitude: 46.8389, longitude: 13.9695, elevation: 1832 },
-    mid: { name: "Kruckenlift, stred trate", latitude: 46.8444, longitude: 13.9738, elevation: 1607 },
     links: {
       snowReport: "https://www.bergfex.at/hochrindl/schneebericht/",
       webcam: "https://www.hochrindl.at/webcams/",
@@ -194,7 +184,7 @@ export const SKI_CONFIG = {
     minSunHours: 1,
   },
   /**
-   * The weather at the three heights of a resort (step 11a). These are display choices, not verified
+   * The weather at a resort's top and base station (step 11a; a middle station too until step 14). These are display choices, not verified
    * thresholds: an hour counts as wet from `precipMinMm` (0.1 mm named two hours of drizzle "rain"); a station is "in cloud" when the model's
    * cloud cover at its height (between pressure levels) reaches `inCloudPct`; otherwise the sky is
    * named from the cell's total cloud cover. A day is named after rain or snow from `wetHours` wet

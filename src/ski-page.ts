@@ -22,7 +22,7 @@ export function clientBundle(): string {
 }
 
 export interface ClientRender {
-  renderSki(snapshot: unknown, nowMs: number, view?: { days?: number }): string;
+  renderSki(snapshot: unknown, nowMs: number, view?: { chart?: number; resort?: string; width?: number }): string;
   renderMetaText(snapshot: unknown, nowMs: number | null): string;
 }
 
@@ -86,40 +86,40 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 
 .sk-none { font-weight: 400; font-style: italic; color: var(--muted); }
 
-/* The 3 / 5 day switch and the resort tabs: radio buttons ahead of the resorts. The labels of the
-   first are inside each resort, the labels of the second are the tabs; tabStyles() adds the rules
-   that show the resort of the checked tab. A click on a label focuses its button, and the browser
-   scrolls to whatever it focuses: fixed to the corner of the window the button is always in view,
-   so the page stays where the reader was. */
-.sk-daysw, .sk-tabsw { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+/* The switch of "Predpoveď" (3 / 5 days) and the resort tabs: radio buttons ahead of the resorts. The
+   labels of the first are in each resort's heading, the labels of the second are the tabs; tabStyles()
+   adds the rules that show the resort of the checked tab. A click on a label focuses its button, and the
+   browser scrolls to whatever it focuses: fixed to the corner of the window the button is always in
+   view, so the page stays where the reader was. */
+.sk-viewsw, .sk-tabsw { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .sk-defs { position: absolute; }
 .sk-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
 .sk-tabs label { display: inline-flex; align-items: center; min-height: 40px; padding: 0 15px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.9rem; font-weight: 550; cursor: pointer; user-select: none; }
 
 .sk-grid { margin: 12px 0 0; }
 .sk-resort { min-width: 0; padding: 16px 14px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; }
-.sk-col { min-width: 0; }
+/* One column (step 14): what the resort reports beside "now" on a wide screen, under it on a phone. */
+.sk-pair > div { min-width: 0; }
 @media (min-width: 860px) {
   .sk-resort { padding: 20px 22px 12px; }
-  .sk-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; align-items: start; }
-  /* The days switch makes its heading taller; the first heading of the other half matches it. */
-  .sk-col > h3:first-child { min-height: 34px; }
+  .sk-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 0 30px; align-items: start; }
+  .sk-pair.sk-solo { display: block; }
 }
 .sk-resort h2 { margin: 0; font-size: 1.22rem; font-weight: 640; }
 .sk-resort h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 18px 0 4px; font-size: 0.98rem; font-weight: 620; }
 .sk-resort h3 small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 .sk-season { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
 .sk-flag { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lift); font-size: 0.88rem; }
-.sk-links { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 6px 0 0; font-size: 0.88rem; }
-.sk-links a { display: inline-block; padding: 6px 0; }
+/* The resort's links as a row of buttons at the end of its block (step 14b). */
+.sk-links { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 18px 0 6px; font-size: 0.86rem; }
+.sk-links a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 13px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); text-decoration: none; font-weight: 550; }
+.sk-links a:hover { border-color: var(--accent); }
 
 .sk-lv { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.88rem; }
 .sk-lv caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .sk-lv th, .sk-lv td { padding: 7px 6px; text-align: left; vertical-align: top; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
-.sk-lv thead th, .sk-lv thead td { border-top: 0; padding-top: 2px; font-size: 0.78rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
-.sk-lv thead th b { display: block; font-size: 0.86rem; font-weight: 650; color: var(--text); }
-/* "Now" as a row of key values (step 12b): two to a row on a phone, three in half a wide page, all
-   five across where the page is one wide column. An odd one out takes the rest of its row. */
+/* "Now" as a row of key values (step 12b): two to a row on a phone, three from a little wider. An odd
+   one out takes the rest of its row. */
 .sk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 0; }
 .sk-facts > div { min-width: 0; padding: 7px 10px 8px; border: 1px solid var(--hairline); border-radius: 8px; }
 .sk-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
@@ -128,9 +128,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-facts dd { margin: 1px 0 0; font-size: 1.02rem; font-weight: 620; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .sk-facts dd small { display: block; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
 .sk-facts dd .sk-none { font-weight: 400; }
-.sk-facts .sk-warm, .sk-facts .sk-poor { background: var(--warn-bg); border-color: transparent; }
-.sk-facts .sk-warm dt, .sk-facts .sk-warm dd, .sk-facts .sk-warm dd small,
-.sk-facts .sk-poor dt, .sk-facts .sk-poor dd, .sk-facts .sk-poor dd small { color: var(--warn-text); }
+/* A value past a limit (step 14: every tile that has one, with its words). */
+.sk-facts .sk-over { background: var(--warn-bg); border-color: transparent; }
+.sk-facts .sk-over dt, .sk-facts .sk-over dd, .sk-facts .sk-over dd small { color: var(--warn-text); }
 .sk-lvword { font-size: 0.9rem; font-weight: 550; }
 .sk-lvat { display: inline-block; margin-right: 8px; font-size: 0.86rem; font-weight: 400; white-space: nowrap; }
 @media (min-width: 440px) {
@@ -139,10 +139,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
   .sk-facts > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
   .sk-facts > div:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
 }
-.sk-sub { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; margin: 16px 0 2px; font-size: 0.92rem; font-weight: 620; }
-.sk-sub small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
-.sk-night { margin: 0 0 8px; font-size: 0.86rem; }
-.sk-night small { color: var(--muted); font-size: 0.78rem; }
 .sk-dry { margin: 6px 0 0; font-size: 0.86rem; }
 .sk-sky { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sk-ico { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
@@ -150,25 +146,31 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-ico-snow, .sk-ico-rain { color: var(--top); }
 .sk-arrow { margin: 0 3px; color: var(--muted); }
 
-.sk-days tbody.sk-day .sk-dayhead th { padding: 7px 8px; background: var(--band); border-top: 0; font-weight: 400; }
-.sk-days tbody.sk-day td { border-top: 0; padding-bottom: 12px; }
-.sk-dayname { font-weight: 650; }
-.sk-dayname::first-letter { text-transform: uppercase; }
-.sk-dayhead th div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.sk-daymeta { flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
-.sk-powder { margin-left: auto; font-size: 0.8rem; white-space: nowrap; }
-.sk-temp { display: block; margin-top: 2px; font-weight: 620; font-variant-numeric: tabular-nums; }
-.sk-days small { display: block; margin-top: 1px; color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
-.sk-days small b { color: var(--text); font-weight: 600; }
-
-.sk-switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; font-size: 0.8rem; font-weight: 550; }
-.sk-switch label { padding: 6px 12px; cursor: pointer; user-select: none; }
+/* The switch of "Predpoveď" (step 14b): the label of the checked view drawn as pressed, only its view shown. */
+.sk-switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; font-size: 0.82rem; font-weight: 550; }
+.sk-switch label { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; cursor: pointer; user-select: none; }
 .sk-switch label + label { border-left: 1px solid var(--hairline); }
-#sk-d3:checked ~ .sk-grid label[for="sk-d3"], #sk-d5:checked ~ .sk-grid label[for="sk-d5"] { background: var(--accent); color: var(--on-accent); }
-#sk-d3:checked ~ .sk-grid .sk-far { display: none; }
-#sk-d3:focus-visible ~ .sk-grid label[for="sk-d3"], #sk-d5:focus-visible ~ .sk-grid label[for="sk-d5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sk-w3:checked ~ .sk-grid label[for="sk-w3"], #sk-w5:checked ~ .sk-grid label[for="sk-w5"] { background: var(--accent); color: var(--on-accent); }
+#sk-w3:not(:checked) ~ .sk-grid .sk-view3, #sk-w5:not(:checked) ~ .sk-grid .sk-view5 { display: none; }
+#sk-w3:focus-visible ~ .sk-grid label[for="sk-w3"], #sk-w5:focus-visible ~ .sk-grid label[for="sk-w5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The charts (step 14): drawn for the room they have; five days on a phone scroll inside the chart, not
+   the page. Over "Dnes" the day's head, in a grid with the plot's margins (step 14b: only there). */
+.sk-wx { min-width: 0; }
+.sk-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sk-plot { max-width: 100%; }
+.sk-plot.sk-wide { max-width: none; }
+.sk-dheads { display: grid; align-items: start; margin: 0 0 4px; font-size: 0.74rem; line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sk-dh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 14px; min-width: 0; overflow-wrap: break-word; }
+.sk-dh .sk-ico { width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; }
+.sk-dh .sk-sky { color: var(--text); }
+.sk-dh b { color: var(--text); font-weight: 600; }
+.sk-dh .sk-over { margin: 1px 0; padding: 0 4px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-text); }
+.sk-dh .sk-alert { font-size: 0.66rem; }
 
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
+/* Straight under the resort's name, without a heading (step 14b). */
+.sk-rep { margin: 12px 0 0; }
 .sk-rep th { width: 46%; font-weight: 400; color: var(--muted); }
 .sk-rep tr:first-child th, .sk-rep tr:first-child td { border-top: 0; }
 .sk-rep td { font-variant-numeric: tabular-nums; }
@@ -193,24 +195,20 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px soli
 .sk-legend i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
 .sk-legend i.sk-top { height: 3px; vertical-align: middle; background: var(--top); }
 .sk-legend i.sk-base { height: 3px; vertical-align: middle; background: var(--base); }
-.sk-legend i.sk-liftkey { background: var(--lift); border: 1px solid var(--hairline); }
-.sk-legend i.sk-snowkey { background: var(--snow); }
-.sk-legend i.sk-rainkey { background: var(--rain); }
 
 details { margin: 10px 0 0; }
 summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
-.sk-hourly { border-top: 1px solid var(--hairline); }
-.sk-svg { display: block; width: 100%; max-width: 560px; height: auto; }
+.sk-svg { display: block; width: 100%; height: auto; }
 .sk-ptitle { fill: var(--text); font-size: 10px; font-weight: 600; }
-.sk-tick, .sk-reflabel { fill: var(--muted); font-size: 9px; }
-/* A limit's name stays readable where it crosses a fill or a line. */
-.sk-reflabel { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.sk-tick { fill: var(--muted); font-size: 9px; }
+/* Under each row of "Predpoveď" (step 14b): the day's name, and "výhľad" under a summary day. */
+.sk-daytick { fill: var(--text); font-size: 9px; font-weight: 600; }
+.sk-sumtag { fill: var(--muted); font-size: 8px; font-style: italic; }
 /* Not "sk-grid": that is the element around the resorts, and a stroke set there is inherited by
    every text and shape of every chart inside it. */
 .sk-gridline { stroke: var(--grid); stroke-width: 1; }
-.sk-dayline { stroke: var(--hairline); stroke-width: 1; }
-.sk-lift { fill: var(--lift); }
 .sk-ref { stroke: var(--ref); stroke-width: 1; stroke-dasharray: 4 3; }
+.sk-reftick { font-weight: 600; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
 .sk-line.sk-base { stroke: var(--base); }
@@ -239,6 +237,16 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 /* Pointing at a word or the "now" line in the strip reaches the span under it, which names itself. */
 .sk-vplate, .sk-vword, .sk-nowline { pointer-events: none; }
 .sk-vword.sk-v-none { fill: var(--muted); font-style: italic; }
+/* A summary day (step 14): a muted ground, its marks a little lighter, its numbers small. */
+.sk-sumbg { fill: var(--band); }
+.sk-sum { opacity: 0.8; }
+.sk-sbar.sk-top { fill: var(--top); }
+.sk-sbar.sk-base { fill: var(--base); }
+.sk-sbar.sk-mean { fill: var(--top); fill-opacity: 0.6; }
+.sk-snum { fill: var(--text); font-size: 8px; font-variant-numeric: tabular-nums; }
+.sk-nightmark { fill: var(--text); font-size: 9px; font-weight: 600; }
+.sk-nighttick { stroke: var(--muted); stroke-width: 1; }
+.sk-nightmark.sk-v-none { fill: var(--muted); font-weight: 400; font-style: italic; }
 .sk-hit { fill: transparent; }
 .sk-hit:hover { fill: var(--lift); }
 
@@ -252,6 +260,7 @@ footer p { margin: 0 0 6px; }
   .sk-resort { padding: 14px 10px 6px; }
   .sk-lv { font-size: 0.84rem; }
   .sk-lv th, .sk-lv td { padding: 6px 4px; }
+  .sk-resort h3 { margin-top: 16px; }
   .sk-ico { width: 18px; height: 18px; }
 }
 `;

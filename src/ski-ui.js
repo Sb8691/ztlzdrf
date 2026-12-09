@@ -19,7 +19,11 @@
  * centimetres, and the webcam images are switched off in the config (the owner's decision). Since step
  * 13 the row has a tile for the visibility at the top, and since step 13b the lift-hours charts end with
  * a strip of it hour by hour, by the same rule. Since step 13c the mean wind is the wind panel's line and
- * the gusts a band over it, and the charts keep one colour to one meaning (below).
+ * the gusts a band over it, and the charts keep one colour to one meaning (below). Since step 14 the
+ * block is one column - name and link buttons, the resort's report beside "now", then one chart with a
+ * switch "Dnes / 3 dni / 5 dní" that took over the forecast table and the five-day hourly chart: the
+ * days the fine model covers hour by hour, the later ones as muted daily summaries, the night's snow
+ * between them. The middle station and the model's snow depth are no longer shown.
  *
  * In the charts colour follows the station: blue is the top station, plum the base - in both charts,
  * from the same CSS variables. New snow is a lighter blue, rain blue-green. Amber and orange only ever
@@ -33,12 +37,6 @@ const BAND_WORD = { dry: "suchý", moist: "vlhší", wet: "mokrý" };
 const STAGE_WORD = { alert: "POWDER ALERT", pozor: "POWDER POZOR", vyhlad: "POWDER VÝHĽAD" };
 /** A day's head names the powder chance from here on, so dry days stay quiet. */
 const POWDER_LINE_FROM = 0.05;
-/** A day cell names the lift hours' rain or snow from this much water on. */
-const DAY_PRECIP_FROM_MM = 0.5;
-/** The forecast opens on this many days; the switch adds the rest. */
-const NEAR_DAYS = 3;
-/** The three stations of a resort as the tables' columns name them. */
-const LEVEL_NAME = { base: "dole", mid: "stred", top: "hore" };
 /** One word for the sky (skyOf in ski-core.js); "fog" is a station inside the cloud. */
 const SKY_WORD = { clear: "jasno", partly: "polojasno", cloudy: "oblačno", overcast: "zamračené", fog: "hmla", snow: "sneží", rain: "prší" };
 /** EAWS danger levels in Slovak, the words the Slovak mountain rescue service uses for the same scale. */
@@ -111,7 +109,8 @@ function links(resort, ava, cfg) {
   // gone from under the report (step 12a) this link and the footer are how that source is named.
   const src = cfg.operations && cfg.operations.lifts;
   const id = resort.operations && resort.operations.intermaps;
-  const map = src && src.enabled && id ? `<a href="${esc(src.site.replace("{id}", id))}" target="_blank" rel="noopener">Mapa lanoviek (${esc(src.name)})</a>` : "";
+  const map = src && src.enabled && id ? `<a href="${esc(src.site.replace("{id}", id))}" target="_blank" rel="noopener" title="Interaktívna mapa strediska (${esc(src.name)})">Mapa lanoviek</a>` : "";
+  // A row of buttons at the end of the resort's block (step 14b; in step 14 under its name, before that small links at the end).
   return (
     `<p class="sk-links"><a href="${esc(resort.links.snowReport)}" target="_blank" rel="noopener">Snehová správa</a>` +
     `<a href="${esc(resort.links.webcam)}" target="_blank" rel="noopener">Webkamera</a>${bulletin}${map}</p>`
@@ -154,23 +153,59 @@ function seasonNote(resort, isoDate) {
   return inSeason ? "" : `mimo sezóny (bežne od ${dm(s.opens)} do ${dm(s.closes)})`;
 }
 
-// Hourly charts: one small panel per measure on a shared time axis, never two y-scales in one.
-const CW = 360;
+// ---------------------------------------------------------------------------
+// The chart over the lift hours (step 12b; since step 14 with the days ahead)
+// ---------------------------------------------------------------------------
+//
+// One small panel per measure, never two y-scales in one panel; the days stand side by side and share
+// each row's y-scale. The chart is drawn for the width the page has (renderSki's `view.width`, measured
+// by the browser): a unit of its viewBox is a CSS pixel on a phone and WIDE_SCALE of one on a wide
+// screen, so its text keeps one size whatever the width - a 360-unit drawing stretched over a wide
+// page would blow its text up, squeezed onto a phone would shrink it.
+
 const PAD = { left: 34, right: 8, top: 16, bottom: 4 };
 const PANEL_H = 74;
+/** The panels of what falls (new snow, rain) are about a third lower than temperature and wind (step 14). */
+const FALL_H = 50;
 const AXIS_H = 20;
-/** In the five-day chart an hour of lift operation is drawn this many times as wide as an hour of the
- * night, so the lift hours (7 of 24) take about three fifths of each day (step 12b). */
-const LIFT_HOUR_WIDTH = 4;
-/** The right margin of a chart whose lines are named at their ends, and the least distance of two such names. */
+/** The right margin of "Dnes", whose lines are named at their ends, and the least distance of two such names. */
 const END_LABEL_RIGHT = 42;
 const END_LABEL_GAP = 10;
-/** The row above the lift-hours charts that holds the word "teraz". */
+/** The row above the panels that holds the word "teraz". */
 const NOW_ROW_H = 12;
-/** The height of the visibility strip under the lift-hours charts (step 13b). */
+/** The height of the visibility strip under the panels (step 13b). */
 const STRIP_H = 18;
-/** About how wide a character of the charts' 9px text is, to tell whether a word fits a span. */
+/** About how wide a character of the charts' 9px text is, and of a panel's 10px bold title. */
 const CHAR_W = 5.2;
+const TITLE_CHAR_W = 5.9;
+/** A title row's second line: the wind's limits when they do not fit beside the title, the nights' snow. */
+const LINE_H = 11;
+/** The room between two days' panels (step 14). */
+const DAY_GAP = 10;
+/** An hourly day narrower than this many units has no words in its visibility strip and only its first
+ * and last hour on the axis (step 14: three days on a phone). */
+const NARROW_DAY = 150;
+/** The least width of an hourly day before the chart scrolls instead (five days on a phone), and the
+ * width it then gets; a summary day's width is a share of the room within SUMMARY_MIN..SUMMARY_MAX. */
+const MIN_HOURLY = 64;
+const SCROLL_HOURLY = 110;
+const SUMMARY_MIN = 64;
+const SUMMARY_MAX = 88;
+/** The width (CSS pixels) the chart is drawn for when the page's is not known - the generated page and
+ * the tests; the browser draws it again for its own at once. */
+const DEFAULT_WIDTH_PX = 360;
+/** From this width on a unit is WIDE_SCALE pixels, and "Dnes" is never wider than DAY_MAX_PX. */
+const WIDE_PX = 600;
+const WIDE_SCALE = 1.2;
+const DAY_MAX_PX = 640;
+/** The views of "Predpoveď" (step 14b): 3 and 5 days after the day of "Dnes"; the first one opens. */
+const VIEWS = [3, 5];
+const DEFAULT_VIEW = 3;
+/** The axis under each row of "Predpoveď" (step 14b, laid out like a meteogram): the hours' baseline
+ * and the days' baseline under a row's plot, and the height the axis takes. */
+const DAYS_AXIS = { hours: -2, days: 9, height: 12 };
+/** About how wide a character of a day's name under that axis is (9px, semi-bold). */
+const DAY_CHAR_W = 5.6;
 
 function niceStep(span, target) {
   const raw = span / target;
@@ -185,70 +220,134 @@ function hourText(hour) {
   return `${whole}:${String(Math.round((hour - whole) * 60)).padStart(2, "0")}`;
 }
 
+/** "11:00" from an instant, in the resorts' zone. */
+function clockOf(t, tz) {
+  const p = localParts(t, tz);
+  return `${Number(p.hour)}:${p.minute}`;
+}
+
 /**
- * A time axis across the chart's width. `segments` are consecutive spans `[fromMs, toMs, weight]`: an
- * hour of a span is drawn `weight` times as wide as an hour of weight 1. Instants outside the spans
- * land on the nearer edge.
+ * Where the days stand across the chart (step 14): side by side from PAD.left to `width - right`, with
+ * DAY_GAP between them - an hourly day as wide as the room allows, a summary day narrower (a share of
+ * the room within SUMMARY_MIN..SUMMARY_MAX; when every day is a summary, an even share of at most 120).
+ * When an hourly day would get under MIN_HOURLY (five days on a phone), or a day of an all-summary chart
+ * under SUMMARY_MIN (step 14b: "Predpoveď" after the close), the hourly days get SCROLL_HOURLY and the
+ * summaries SUMMARY_MIN, and the chart is wider than the page: it scrolls by itself, the page does not. Returns the columns `{ x0, x1, summary }`,
+ * the width in units and whether it scrolls.
  */
-function timeScale(segments, right = PAD.right) {
-  const x0 = PAD.left;
-  const x1 = CW - right;
-  const total = segments.reduce((sum, [a, b, k]) => sum + (b - a) * k, 0);
+function chartColumns(kinds, width, right) {
+  const nH = kinds.filter((k) => k === "hourly").length;
+  const nS = kinds.length - nH;
+  const gaps = DAY_GAP * (kinds.length - 1);
+  const room = width - PAD.left - right - gaps;
+  let sw = nH ? Math.min(Math.max(room * 0.16, SUMMARY_MIN), SUMMARY_MAX) : Math.min(room / Math.max(nS, 1), 120);
+  let hw = nH ? (room - nS * sw) / nH : 0;
+  let scroll = false;
+  if (nH ? hw < MIN_HOURLY : sw < SUMMARY_MIN) {
+    hw = SCROLL_HOURLY;
+    sw = SUMMARY_MIN;
+    scroll = true;
+    width = PAD.left + right + gaps + nH * hw + nS * sw;
+  }
+  let x = PAD.left;
+  const cols = kinds.map((k) => {
+    const w = k === "hourly" ? hw : sw;
+    const col = { x0: x, x1: x + w, summary: k !== "hourly" };
+    x += w + DAY_GAP;
+    return col;
+  });
+  return { cols, width, scroll };
+}
+
+/**
+ * Time to x across the days' columns: within a day's lift hours straight across its column; the night
+ * before a day lands on that day's left edge, the time after the last day's close on its right edge.
+ * So an hour that ends as the lifts open has no width, and nothing is drawn in the gap between days.
+ */
+function dayAxis(days, cols) {
   return (ms) => {
-    let w = 0;
-    for (const [a, b, k] of segments) w += Math.min(Math.max(ms - a, 0), b - a) * k;
-    return x0 + (total ? w / total : 0) * (x1 - x0);
+    for (let k = 0; k < days.length; k++) {
+      const d = days[k].day;
+      const c = cols[k];
+      if (ms < d.openMs) return c.x0;
+      if (ms <= d.closeMs) return c.x0 + ((ms - d.openMs) / (d.closeMs - d.openMs || 1)) * (c.x1 - c.x0);
+    }
+    return cols[cols.length - 1].x1;
   };
 }
 
 /**
- * One panel: `values` are the series over the stamps `h.timesMs`, drawn as lines or (with `bars`) as
- * one bar per hour; a series' `cls` may be a function of the hour's index (the precipitation bars are
- * snow or rain). A line with a `label` is named at its right end, in the margin `opts.right` keeps
- * free (the same margin the panel's `opts.xOf` was made with), its name styled by `labelCls`.
- * `opts.xOf` places an instant, `opts.bands` are shaded spans (lift hours), `opts.dayLinesMs` day
- * boundaries, `opts.under(yOf)` areas drawn under the reference lines (the gust band, step 13c),
- * `opts.refs` horizontal reference lines and `opts.nowX` the vertical "now" line.
+ * One row of the chart: `values` are series over the stamps `h.timesMs` - lines, or (with `bars`) one
+ * bar per hour; a series' `cls` may be a function of the hour's index. `opts.cols` are the days'
+ * columns (one for "Dnes"): the grid and the reference lines are drawn in each, a summary day's column
+ * on a muted ground; the series run across all of them (`opts.xOf` places an instant; a null stamp
+ * between two days breaks every line). `opts.extra` are values the y-scale must also hold (the summary
+ * days'), so every day of the row shares it.
+ *
+ * `opts.ends` names each labelled line at its right end, in the margin `opts.right` keeps free, styled
+ * by its `labelCls`. `opts.under(yOf)` draws areas under the reference lines (the gust band, step
+ * 13c), `opts.over(yOf)` marks over the series (the summary days, step 14). `opts.refs` are horizontal
+ * reference lines; one with `tick` puts its value on the axis in place of a grid number close by.
+ * Nothing names a line inside the plot (step 14: a fill's edge crossed the names): `opts.key` is a
+ * legend `{ width, draw(x, y) }` for the title row - beside the title when it fits, else on a second
+ * line - and `opts.marks` are `{ x, svg(y, y0) }` on a line of their own under the title, `y0` the top
+ * of the plot (the nights' snow).
+ * `opts.room` leaves room above the values ("up") or on both sides ("both") for the numbers of the
+ * summary days; `opts.height` is the plot's height, `opts.nowX` the "now" line.
  */
 function panel(h, title, values, opts) {
-  const x0 = PAD.left;
-  const x1 = CW - (opts.right ?? PAD.right);
+  const cols = opts.cols;
+  const x0 = cols[0].x0;
+  const x1 = cols[cols.length - 1].x1;
   const xOf = opts.xOf;
-  const finite = values.flatMap((s) => s.data).filter((v) => v !== null && v !== undefined);
-  let lo = Math.min(opts.floor ?? Infinity, ...finite, ...(opts.refs ?? []).map((r) => r.value));
-  let hi = Math.max(opts.ceil ?? -Infinity, ...finite, ...(opts.refs ?? []).map((r) => r.value));
+  const ph = opts.height ?? PANEL_H;
+  const refs = opts.refs ?? [];
+  const finite = [...values.flatMap((s) => s.data), ...(opts.extra ?? [])].filter(has);
+  let lo = Math.min(opts.floor ?? Infinity, ...finite, ...refs.map((r) => r.value));
+  let hi = Math.max(opts.ceil ?? -Infinity, ...finite, ...refs.map((r) => r.value));
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
     lo = 0;
     hi = 1;
   }
-  const step = niceStep(hi - lo || 1, 3);
+  // Room for the numbers a summary day writes over (and, for the temperature, under) its marks.
+  if (opts.room) {
+    const pad = (hi - lo || 1) * 0.12;
+    hi += pad;
+    if (opts.room === "both" && lo !== opts.floor) lo -= pad;
+  }
+  const step = niceStep(hi - lo || 1, ph < PANEL_H ? 2 : 3);
   lo = Math.floor(lo / step) * step;
   hi = Math.ceil(hi / step) * step;
   if (hi === lo) hi = lo + step;
-  const y0 = PAD.top;
-  const y1 = PAD.top + PANEL_H;
-  const yOf = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
 
   let svg = `<text class="sk-ptitle" x="${x0}" y="11">${esc(title)}</text>`;
-  // Lift hours, so it is visible which part of each day the verdict is about.
-  for (const [fromMs, toMs] of opts.bands ?? []) {
-    const a = xOf(fromMs);
-    const b = xOf(toMs);
-    svg += `<rect class="sk-lift" x="${a.toFixed(1)}" y="${y0}" width="${(b - a).toFixed(1)}" height="${PANEL_H}"/>`;
+  let extraLines = 0;
+  if (opts.key) {
+    // Beside the title when it fits - the title row runs into the right margin, nothing else stands
+    // there - else from the next line on, as many lines as it needs.
+    const k = keyRow(opts.key, x0 + title.length * TITLE_CHAR_W + 12, x0, (opts.width ?? x1 + PAD.right) - 2, 11);
+    svg += k.svg;
+    extraLines += k.lines;
   }
+  if (opts.marks && opts.marks.length) {
+    extraLines++;
+  }
+  const y0 = PAD.top + extraLines * LINE_H;
+  if (opts.marks) svg += opts.marks.map((m) => m.svg(11 + extraLines * LINE_H, y0)).join("");
+  const y1 = y0 + ph;
+  const yOf = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
+
+  for (const c of cols) if (c.summary) svg += `<rect class="sk-sumbg" x="${c.x0.toFixed(1)}" y="${y0}" width="${(c.x1 - c.x0).toFixed(1)}" height="${ph}" rx="3"/>`;
   for (let v = lo; v <= hi + 1e-9; v += step) {
     const y = yOf(v).toFixed(1);
-    svg += `<line class="sk-gridline" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/><text class="sk-tick" x="${x0 - 4}" y="${(+y + 3.5).toFixed(1)}" text-anchor="end">${num(v, 1)}</text>`;
-  }
-  for (const ms of opts.dayLinesMs ?? []) {
-    const x = xOf(ms).toFixed(1);
-    svg += `<line class="sk-dayline" x1="${x}" x2="${x}" y1="${y0}" y2="${y1}"/>`;
+    for (const c of cols) svg += `<line class="sk-gridline" x1="${c.x0.toFixed(1)}" x2="${c.x1.toFixed(1)}" y1="${y}" y2="${y}"/>`;
+    if (!refs.some((r) => r.tick && Math.abs(yOf(r.value) - yOf(v)) < 11)) svg += `<text class="sk-tick" x="${x0 - 4}" y="${(+y + 3.5).toFixed(1)}" text-anchor="end">${num(v, 1)}</text>`;
   }
   if (opts.under) svg += opts.under(yOf);
-  for (const r of opts.refs ?? []) {
+  for (const r of refs) {
     const y = yOf(r.value).toFixed(1);
-    svg += `<line class="sk-ref${r.cls ? ` ${r.cls}` : ""}" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/>`;
-    if (r.label) svg += `<text class="sk-reflabel" x="${x1 - 2}" y="${(+y - 3).toFixed(1)}" text-anchor="end">${esc(r.label)}</text>`;
+    for (const c of cols) svg += `<line class="sk-ref${r.cls ? ` ${r.cls}` : ""}" x1="${c.x0.toFixed(1)}" x2="${c.x1.toFixed(1)}" y1="${y}" y2="${y}"/>`;
+    if (r.tick) svg += `<text class="sk-tick sk-reftick" x="${x0 - 4}" y="${(+y + 3.5).toFixed(1)}" text-anchor="end">${num(r.value)}</text>`;
   }
   const ends = [];
   for (const s of values) {
@@ -260,7 +359,7 @@ function panel(h, title, values, opts) {
         if (v === null || v === undefined || v <= 0) return;
         const from = xOf(t - HOUR_MS);
         const width = xOf(t) - from;
-        if (width < 0.05) return; // an hour that ends where the axis begins
+        if (width < 0.05) return; // an hour that ends where its day begins
         const gap = Math.min(2, width * 0.3);
         const top = yOf(v);
         svg += `<rect class="sk-bar ${clsAt(i)}" x="${(from + gap / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${(width - gap).toFixed(1)}" height="${(y1 - top).toFixed(1)}"/>`;
@@ -281,9 +380,10 @@ function panel(h, title, values, opts) {
         endY = yOf(v);
       });
       if (d) svg += `<path class="sk-line ${clsAt(0)}" d="${d}"/>`;
-      if (d && s.label) ends.push({ y: endY, label: s.label, cls: s.labelCls });
+      if (d && s.label && opts.ends) ends.push({ y: endY, label: s.label, cls: s.labelCls });
     }
   }
+  if (opts.over) svg += opts.over(yOf);
   // Each labelled line is named where it ends; two that end close together are moved apart.
   ends.sort((a, b) => a.y - b.y);
   ends.forEach((e, i) => {
@@ -303,7 +403,7 @@ function panel(h, title, values, opts) {
  * (step 13c: the gusts over the mean wind, amber above one limit and orange above the other). Where
  * `hi` is under `lo` the band is empty; a missing value in either breaks it. Exact for lines drawn
  * straight between the stamps: every point where a line crosses a zone's edge or the other line is a
- * corner of the path.
+ * corner of the path. Step 14 draws a summary day's gust column with it too, as a band over two stamps.
  */
 function bandZones(h, lo, hi, zones, xOf, yOf) {
   let svg = "";
@@ -363,85 +463,147 @@ function gustZones(r, withCalm) {
   ];
 }
 
-/** The gust limits of the day rules as dashed reference lines, each named with what it means. */
+/** The gust limits of the day rules as dashed reference lines, their numbers on the axis. */
 function gustRefs(r) {
   return [
-    { value: r.gustFairKmh, label: `${r.gustFairKmh} ${GUST_WORD.fair}` },
-    { value: r.gustBadKmh, label: `${r.gustBadKmh} ${GUST_WORD.bad}` },
+    { value: r.gustFairKmh, tick: true },
+    { value: r.gustBadKmh, tick: true },
+  ];
+}
+
+/** A legend's entry: a small sample drawn by `sample(x, y)` (10 units wide) and its word. */
+function keyItem(text, sample) {
+  return { w: 14 + text.length * CHAR_W, draw: (x, y) => sample(x, y) + `<text class="sk-tick" x="${(x + 14).toFixed(1)}" y="${y}">${esc(text)}</text>` };
+}
+
+/**
+ * A legend in a title row (step 14): on the title's line, right-aligned, when all of it fits between
+ * `besideX` and `xMax`; else from the next line on at `x0`, wrapped to as many lines as it needs.
+ * Returns the markup and how many lines it added under the title.
+ */
+function keyRow(items, besideX, x0, xMax, y) {
+  const SEP = 10;
+  const total = items.reduce((w, it) => w + it.w, 0) + SEP * (items.length - 1);
+  let svg = "";
+  if (besideX + total <= xMax) {
+    let x = xMax - total;
+    for (const it of items) {
+      svg += it.draw(x, y);
+      x += it.w + SEP;
+    }
+    return { svg, lines: 0 };
+  }
+  let lines = 1;
+  let x = x0;
+  for (const it of items) {
+    if (x > x0 && x + it.w > xMax) {
+      lines++;
+      x = x0;
+    }
+    svg += it.draw(x, y + lines * LINE_H);
+    x += it.w + SEP;
+  }
+  return { svg, lines };
+}
+
+/**
+ * The wind row's legend (step 14: nothing names a line inside the plot any more): what the dashed
+ * limits mean, and - where the lines are not named at their ends - which is the mean wind and which
+ * the gusts.
+ */
+function gustKey(r, named) {
+  const y3 = (y) => (y - 3).toFixed(1);
+  const dashed = (x, y) => `<line class="sk-ref" x1="${x.toFixed(1)}" x2="${(x + 10).toFixed(1)}" y1="${y3(y)}" y2="${y3(y)}"/>`;
+  return [
+    ...(named
+      ? []
+      : [
+          keyItem("priemer", (x, y) => `<line class="sk-line sk-mean" x1="${x.toFixed(1)}" x2="${(x + 10).toFixed(1)}" y1="${y3(y)}" y2="${y3(y)}"/>`),
+          keyItem("nárazy", (x, y) => `<rect class="sk-band sk-gust" x="${x.toFixed(1)}" y="${(y - 7).toFixed(1)}" width="10" height="7"/><line class="sk-line sk-gust" x1="${x.toFixed(1)}" x2="${(x + 10).toFixed(1)}" y1="${(y - 7).toFixed(1)}" y2="${(y - 7).toFixed(1)}"/>`),
+        ]),
+    keyItem(`${r.gustFairKmh} ${GUST_WORD.fair}`, dashed),
+    keyItem(`${r.gustBadKmh} ${GUST_WORD.bad}`, dashed),
   ];
 }
 
 /** Hourly stamps as runs of consecutive hours: "11:00–13:00, 15:00". */
 function hourRuns(timesMs, tz) {
-  const clock = (t) => `${Number(localParts(t, tz).hour)}:${localParts(t, tz).minute}`;
   const runs = [];
   for (const t of timesMs) {
     const last = runs[runs.length - 1];
     if (last && t - last[1] === HOUR_MS) last[1] = t;
     else runs.push([t, t]);
   }
-  return runs.map(([a, b]) => (b > a ? `${clock(a)}–${clock(b)}` : clock(a))).join(", ");
+  return runs.map(([a, b]) => (b > a ? `${clockOf(a, tz)}–${clockOf(b, tz)}` : clockOf(a, tz))).join(", ");
 }
 
 /**
- * The visibility strip (step 13b): one row under the lift-hours panels, the hours of one level joined
- * into a span with the level's word in it - and its cause when all its hours share one and there is
- * room. A span too narrow for its word stays without one; the title row then names the three shades
- * (and the empty span), so the shade never says the level alone. An hour without a level (a missing
- * input) is an empty outlined span, never "dobrá". `cells` are visibilityOf's answers for the stamps `h.timesMs`, each drawn
- * from half an hour before its stamp to half an hour after (as the hover strips). Every span names its
- * hours, level and cause when pointed at (step 13c) - the narrow ones too - and the "now" line passes
- * behind the words, never through them.
+ * The visibility strip (step 13b): one row under the panels, the hours of one level joined into a span
+ * with the level's word in it - and its cause when all its hours share one and there is room. A span too
+ * narrow for its word stays without one, and so does every span of a narrow day (step 14); the title
+ * row then names the three shades (and the empty span), so the shade never says the level alone. An
+ * hour without a level (a missing input) is an empty outlined span, never "dobrá". `parts` are the
+ * hourly days `{ timesMs, cells, x0, x1, words }`: visibilityOf's answers for their stamps, each drawn
+ * from half an hour before its stamp to half an hour after, inside its day's column. Every span names
+ * its hours, level and cause when pointed at (step 13c), and the "now" line passes behind the words.
  */
-function visibilityStrip(h, cells, opts, tz) {
-  const x0 = PAD.left;
+function visibilityStrip(parts, opts, tz) {
+  const x0 = opts.cols[0].x0;
   const xOf = opts.xOf;
   const y0 = PAD.top;
   let spans = "";
   let words = "";
   let unnamed = false;
   let emptyUnnamed = false;
-  for (const run of levelRuns(cells)) {
-    // Two spans meet with a gap of 2: each gives up 1 on a side another span touches.
-    const a = xOf(h.timesMs[run.from] - HOUR_MS / 2) + (run.from > 0 ? 1 : 0);
-    const b = xOf(h.timesMs[run.to] + HOUR_MS / 2) - (run.to < cells.length - 1 ? 1 : 0);
-    const width = b - a;
-    if (width < 1) continue;
-    const cls = run.level ? `sk-v-${run.level}` : "sk-v-none";
-    const causes = [...new Set(cells.slice(run.from, run.to + 1).map((c) => c.cause))];
-    const word = run.level ? VIS_WORD[run.level] : "bez údaja";
-    const named = causes.filter(Boolean).map((c) => VIS_CAUSE[c]);
-    const clock = (t) => `${Number(localParts(t, tz).hour)}:${localParts(t, tz).minute}`;
-    const hours = run.to > run.from ? `${clock(h.timesMs[run.from])}–${clock(h.timesMs[run.to])}` : clock(h.timesMs[run.from]);
-    const tip = `Viditeľnosť hore ${hours}: ${word}${named.length ? ` · ${named.join(", ")}` : ""}`;
-    spans += `<rect class="sk-vspan ${cls}" x="${a.toFixed(1)}" y="${y0}" width="${width.toFixed(1)}" height="${STRIP_H}" rx="3"><title>${esc(tip)}</title></rect>`;
-    const options = [...(run.level && causes.length === 1 && causes[0] ? [`${word} · ${VIS_CAUSE[causes[0]]}`] : []), word];
-    const fit = options.find((w) => w.length * CHAR_W + 8 <= width);
-    if (fit) {
-      // A plate of the span's own shade under the word hides the "now" line there.
-      const mid = (a + b) / 2;
-      const plate = fit.length * CHAR_W + 4;
-      words +=
-        `<rect class="sk-vplate ${cls}" x="${(mid - plate / 2).toFixed(1)}" y="${y0 + 3}" width="${plate.toFixed(1)}" height="${STRIP_H - 6}" rx="2"/>` +
-        `<text class="sk-vword ${cls}" x="${mid.toFixed(1)}" y="${y0 + STRIP_H / 2 + 3}" text-anchor="middle">${esc(fit)}</text>`;
-    } else {
-      unnamed = true;
-      if (!run.level) emptyUnnamed = true;
+  for (const part of parts) {
+    const clamp = (x) => Math.min(Math.max(x, part.x0), part.x1);
+    const cells = part.cells;
+    for (const run of levelRuns(cells)) {
+      // Two spans meet with a gap of 2: each gives up 1 on a side another span touches.
+      const a = clamp(xOf(part.timesMs[run.from] - HOUR_MS / 2)) + (run.from > 0 ? 1 : 0);
+      const b = clamp(xOf(part.timesMs[run.to] + HOUR_MS / 2)) - (run.to < cells.length - 1 ? 1 : 0);
+      const width = b - a;
+      if (width < 1) continue;
+      const cls = run.level ? `sk-v-${run.level}` : "sk-v-none";
+      const causes = [...new Set(cells.slice(run.from, run.to + 1).map((c) => c.cause))];
+      const word = run.level ? VIS_WORD[run.level] : "bez údaja";
+      const named = causes.filter(Boolean).map((c) => VIS_CAUSE[c]);
+      const hours = run.to > run.from ? `${clockOf(part.timesMs[run.from], tz)}–${clockOf(part.timesMs[run.to], tz)}` : clockOf(part.timesMs[run.from], tz);
+      const tip = `Viditeľnosť hore${part.name ? ` ${part.name}` : ""} ${hours}: ${word}${named.length ? ` · ${named.join(", ")}` : ""}`;
+      spans += `<rect class="sk-vspan ${cls}" x="${a.toFixed(1)}" y="${y0}" width="${width.toFixed(1)}" height="${STRIP_H}" rx="3"><title>${esc(tip)}</title></rect>`;
+      const options = [...(run.level && causes.length === 1 && causes[0] ? [`${word} · ${VIS_CAUSE[causes[0]]}`] : []), word];
+      const fit = part.words ? options.find((w) => w.length * CHAR_W + 8 <= width) : null;
+      if (fit) {
+        // A plate of the span's own shade under the word hides the "now" line there.
+        const mid = (a + b) / 2;
+        const plate = fit.length * CHAR_W + 4;
+        words +=
+          `<rect class="sk-vplate ${cls}" x="${(mid - plate / 2).toFixed(1)}" y="${y0 + 3}" width="${plate.toFixed(1)}" height="${STRIP_H - 6}" rx="2"/>` +
+          `<text class="sk-vword ${cls}" x="${mid.toFixed(1)}" y="${y0 + STRIP_H / 2 + 3}" text-anchor="middle">${esc(fit)}</text>`;
+      } else {
+        unnamed = true;
+        if (!run.level) emptyUnnamed = true;
+      }
     }
   }
   let title = `<text class="sk-ptitle" x="${x0}" y="11">Viditeľnosť hore</text>`;
+  let lines = 0;
   if (unnamed) {
-    // The shades named in the title row, from where the title ends (into the right margin, which
-    // that row leaves free); the empty span too when one of them went without its words.
-    let x = x0 + 104;
-    for (const level of ["good", "reduced", "poor", ...(emptyUnnamed ? [null] : [])]) {
-      const word = level ? VIS_WORD[level] : "bez údaja";
-      title += `<rect class="sk-vspan ${level ? `sk-v-${level}` : "sk-v-none"}" x="${x.toFixed(1)}" y="3" width="10" height="9" rx="2"/><text class="sk-tick" x="${(x + 13).toFixed(1)}" y="11">${word}</text>`;
-      x += 13 + word.length * CHAR_W + 8;
-    }
+    // The shades named in the title row, beside the title (into the right margin, which that row
+    // leaves free) or under it when there is no room; the empty span too when one of them went
+    // without its words.
+    const items = ["good", "reduced", "poor", ...(emptyUnnamed ? [null] : [])].map((level) =>
+      keyItem(level ? VIS_WORD[level] : "bez údaja", (x, y) => `<rect class="sk-vspan ${level ? `sk-v-${level}` : "sk-v-none"}" x="${x.toFixed(1)}" y="${y - 8}" width="10" height="9" rx="2"/>`)
+    );
+    const k = keyRow(items, x0 + 104, x0, (opts.width ?? opts.cols[opts.cols.length - 1].x1 + PAD.right) - 2, 11);
+    title += k.svg;
+    lines = k.lines;
   }
+  // The spans and words were drawn from the first line down; with the legend under the title they move.
+  const down = lines * LINE_H;
+  const shift = (svg) => (down ? `<g transform="translate(0,${down})">${svg}</g>` : svg);
   const now = has(opts.nowX) ? `<line class="sk-nowline" x1="${opts.nowX.toFixed(1)}" x2="${opts.nowX.toFixed(1)}" y1="${y0}" y2="${y0 + STRIP_H}"/>` : "";
-  return { svg: title + spans + now + words, height: y0 + STRIP_H + PAD.bottom };
+  return { svg: title + shift(spans + now + words), height: y0 + down + STRIP_H + PAD.bottom };
 }
 
 /** Consecutive hours of one visibility level (null too), as index spans `{ level, from, to }`. */
@@ -457,9 +619,8 @@ function levelRuns(cells) {
 
 /** The strip in words, for the chart's label: "dobrá 9:00–12:00, zlá 13:00–16:00". */
 function sightRuns(cells, timesMs, tz) {
-  const clock = (t) => `${Number(localParts(t, tz).hour)}:${localParts(t, tz).minute}`;
   return levelRuns(cells)
-    .map((r) => `${r.level ? VIS_WORD[r.level] : "bez údaja"} ${clock(timesMs[r.from])}${r.to > r.from ? `–${clock(timesMs[r.to])}` : ""}`)
+    .map((r) => `${r.level ? VIS_WORD[r.level] : "bez údaja"} ${clockOf(timesMs[r.from], tz)}${r.to > r.from ? `–${clockOf(timesMs[r.to], tz)}` : ""}`)
     .join(", ");
 }
 
@@ -474,251 +635,453 @@ function stackPanels(panels, top = 0) {
   return { body, y };
 }
 
+/** The indices of the lines' stamps the chart draws for a day: its full hours from opening to close. */
+function drawnAt(lines, day) {
+  const at = [];
+  if (!lines || !lines.timesMs) return at;
+  lines.timesMs.forEach((t, i) => {
+    if (t >= day.openMs && t <= day.closeMs) at.push(i);
+  });
+  return at;
+}
+
 /**
- * The five-day hourly chart (the second horizon's model), a detail to open. Since step 12b the nights
- * are narrowed on the time axis: every day is as wide as the others, but within it an hour of lift
- * operation is LIFT_HOUR_WIDTH times as wide as an hour outside it. Day boundaries are drawn at the
- * real midnights and named below. Since step 13c in the colours of the lift-hours charts: new snow in
- * the lighter blue, and the gusts over the day rules' limits filled amber, over the higher one orange.
+ * The days a chart shows. `count` 1 is "Dnes" (step 12b's rule): the lift day (today until the resort's
+ * lifts close, then tomorrow - liftDayAt), else the nearest day the first lines hold at least two hours
+ * of. Otherwise "Predpoveď" (step 14b): `count` days from the day after the lift day, so it never shows
+ * the day "Dnes" shows. A day is hourly while the first horizon's lines (ICON-D2) hold every drawn hour
+ * of it and every day before it was hourly; from the first day they do not, the days are summaries from
+ * the second horizon's lines (IFS). Where the fine model ends is read from the data, not fixed to a day.
+ * A day neither holds ends the list.
  */
-function hourlyChart(resort, hourly, dates, cfg) {
-  if (!hourly || hourly.timesMs.length === 0) return "";
+function chartDays(resort, nowEntry, shortEntry, firstDate, cfg, nowMs, count, models) {
+  const fine = nowEntry.liftHourly;
+  const coarse = shortEntry ? shortEntry.liftHourly : null;
+  const wanted = liftDayAt(nowMs, resort, cfg);
+  const hourly = (date) => ({ date, kind: "hourly", lines: fine, model: models.now, day: liftDay(fine, date, resort, cfg) });
+  if (count === 1) {
+    const dates = wanted > firstDate ? [wanted, addDays(firstDate, 1), firstDate] : [wanted, firstDate, addDays(firstDate, 1)];
+    const found = dates.map(hourly).find((d) => drawnAt(fine, d.day).filter((i) => has(fine.topTempC[i])).length >= 2);
+    return found ? [found] : [];
+  }
+  const out = [];
+  for (let k = 1; k <= count; k++) {
+    const date = addDays(wanted, k);
+    const h = hourly(date);
+    if (h.day.complete && out.every((d) => d.kind === "hourly")) {
+      out.push(h);
+      continue;
+    }
+    const sum = coarse ? liftDay(coarse, date, resort, cfg) : null;
+    if (!sum || !sum.topTemp) break;
+    out.push({ date, kind: "summary", lines: coarse, model: models.short, day: sum });
+  }
+  return out;
+}
+
+/** "dnes 9. 12." / "zajtra 10. 12." / "piatok 11. 12." - a day's name in the chart's words. */
+function headName(isoDate, nowMs, cfg) {
+  const d = utcDate(isoDate);
+  const today = localDateOf(nowMs, cfg.timezone);
+  const word = isoDate === today ? "dnes" : isoDate === addDays(today, 1) ? "zajtra" : new Intl.DateTimeFormat("sk-SK", { weekday: "long", timeZone: "UTC" }).format(d);
+  return `${word} ${d.getUTCDate()}.${NB}${d.getUTCMonth() + 1}.`;
+}
+
+/** A day's name under the axis of "Predpoveď" (step 14b), the longest that fits `room` units:
+ * "Zajtra 10. 12." / "Piatok 11. 12.", "Pi 11. 12.", "11. 12.". */
+function axisDayName(isoDate, nowMs, cfg, room) {
+  const d = utcDate(isoDate);
+  const date = `${d.getUTCDate()}.${NB}${d.getUTCMonth() + 1}.`;
+  const full = headName(isoDate, nowMs, cfg);
+  const short = new Intl.DateTimeFormat("sk-SK", { weekday: "short", timeZone: "UTC" }).format(d);
+  const cap = (t) => `${t[0].toUpperCase()}${t.slice(1)}`;
+  return [cap(full), `${cap(short)} ${date}`, date].find((t) => t.length * DAY_CHAR_W <= room) || date;
+}
+
+/** New snow in centimetres as the chart writes it: tenths under 10 cm. */
+function cmText(v) {
+  return `${num(v, v < 10 ? 1 : 0)}${NB}cm`;
+}
+
+/**
+ * The head over "Dnes" (step 14; from step 14b only there, the section's heading names the day): the
+ * day's sky in a word, the temperature range at the top, the new snow of the lift hours, the strongest
+ * gust, the sunshine - and rain at the top and the powder chance to the morning when there are any. A
+ * value past a limit is marked as in the tiles "now": a top above 0 °C, rain at the top, gusts over the
+ * first limit.
+ */
+function dayHead(d, cfg, dayEntry) {
+  const L = d.day;
+  const r = cfg.rules;
+  const dash = `<span class="sk-none">–</span>`;
+  const over = (cond, html, tip = "") => (cond ? `<span class="sk-over"${tip ? ` title="${esc(tip)}"` : ""}>${html}</span>` : `<span>${html}</span>`);
+  const warmTop = !!L.topTemp && L.topTemp.max > 0;
+  const windy = has(L.gustKmh) && L.gustKmh > r.gustFairKmh;
+  const rain = has(L.rainMm) && L.rainMm >= 0.05;
+  const powder = dayEntry ? powderNote(dayEntry) : "";
+  const bits = [
+    `<span>${skyMark(L.sky)}</span>`,
+    over(warmTop, `hore ${L.topTemp ? esc(range(L.topTemp.min, L.topTemp.max, "°C")) : dash}`, warmTop ? "hore nad nulou" : ""),
+    `<span>nový sneh ${has(L.snowCm) ? `<b>${cmText(L.snowCm)}</b>` : dash}</span>`,
+    ...(rain ? [over(true, `dážď ${num(L.rainMm, 1)}${NB}mm`, "dážď hore")] : []),
+    over(windy, `nárazy ${has(L.gustKmh) ? `do ${num(L.gustKmh)}${NB}km/h` : dash}`, windy ? `nad ${L.gustKmh > r.gustBadKmh ? `${r.gustBadKmh}${NB}km/h: ${GUST_WORD.bad}` : `${r.gustFairKmh}${NB}km/h: ${GUST_WORD.fair}`}` : ""),
+    `<span>slnko ${has(L.sunHours) ? `${num(L.sunHours, 1)}${NB}h` : dash}</span>`,
+    ...(powder ? [`<span class="sk-dhpowder">${powder}</span>`] : []),
+  ];
+  return `<div class="sk-dh" data-date="${d.date}">${bits.join("")}</div>`;
+}
+
+/** A day's summary in words, for a tooltip and the chart's label. */
+function summaryWords(L, r) {
+  const u = (v, unit, digits = 0) => (has(v) ? `${num(v, digits)}${NB}${unit}` : "–");
+  const span = (t) => (t ? range(t.min, t.max, "°C") : "–");
+  const limit = has(L.gustKmh) && L.gustKmh > r.gustFairKmh ? ` (${L.gustKmh > r.gustBadKmh ? GUST_WORD.bad : GUST_WORD.fair})` : "";
+  // Only what is known of the wind: a missing mean wind is left out, not written as a dash.
+  const wind = [has(L.windKmh) ? `vietor hore do ${u(L.windKmh, "km/h")}` : "", has(L.gustKmh) ? `nárazy do ${u(L.gustKmh, "km/h")}${limit}` : ""].filter(Boolean);
+  return [
+    `teplota hore ${span(L.topTemp)}, dole ${span(L.baseTemp)}`,
+    wind.length ? wind.join(", ") : "vietor –",
+    `nový sneh ${has(L.snowCm) ? cmText(L.snowCm) : "–"}`,
+    ...(has(L.rainMm) && L.rainMm >= 0.05 ? [`dážď ${u(L.rainMm, "mm", 1)}`] : []),
+    `slnko ${u(L.sunHours, "h", 1)}`,
+  ];
+}
+
+/**
+ * A summary day's marks in a row (step 14), muted and narrower than an hourly day: the temperature as
+ * two upright bars from the lowest to the highest value - the top's and the base's - with the numbers
+ * at their ends; the wind as a column of the strongest mean wind with a lighter top up to the strongest
+ * gust, its part over the limits amber and orange as in the hourly band (the same bandZones); new snow
+ * and rain as one column of the lift hours' mean per hour - the row's unit - with the day's total over
+ * it. Nothing for the visibility.
+ */
+function summaryMarks(what, L, col, yOf, r) {
+  const mid = (col.x0 + col.x1) / 2;
+  const n = (x, y, text, cls = "") => `<text class="sk-snum${cls ? ` ${cls}` : ""}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle">${esc(text)}</text>`;
+  const column = (cls, x, w, from, to) => {
+    const a = yOf(Math.max(from, to));
+    const b = yOf(Math.min(from, to));
+    return `<rect class="sk-sbar ${cls}" x="${(x - w / 2).toFixed(1)}" y="${a.toFixed(1)}" width="${w}" height="${Math.max(b - a, 2).toFixed(1)}" rx="2"/>`;
+  };
+  let svg = "";
+  if (what === "temp") {
+    for (const [t, cls, dx] of [[L.topTemp, "sk-top", -9], [L.baseTemp, "sk-base", 9]]) {
+      if (!t) continue;
+      const x = mid + dx;
+      // One number when the day's range is one value as written.
+      svg += column(cls, x, 6, t.min, t.max) + n(x, yOf(t.max) - 3, num(t.max)) + (num(t.min) !== num(t.max) ? n(x, yOf(t.min) + 9, num(t.min)) : "");
+    }
+  } else if (what === "wind") {
+    const xa = mid - 7;
+    const xb = mid + 7;
+    const mean = has(L.windKmh) ? L.windKmh : 0;
+    if (has(L.windKmh)) svg += column("sk-mean", mid, 14, 0, L.windKmh);
+    if (has(L.gustKmh)) {
+      const h = { timesMs: [0, 1] };
+      svg += bandZones(h, [mean, mean], [L.gustKmh, L.gustKmh], gustZones(r, true), (t) => xa + t * (xb - xa), yOf);
+      svg += `<line class="sk-line sk-gust" x1="${xa}" x2="${xb}" y1="${yOf(Math.max(L.gustKmh, mean)).toFixed(1)}" y2="${yOf(Math.max(L.gustKmh, mean)).toFixed(1)}"/>`;
+      svg += n(mid, yOf(Math.max(L.gustKmh, mean)) - 3, num(L.gustKmh));
+    }
+  } else {
+    const total = what === "snow" ? L.snowCm : L.rainMm;
+    if (has(total) && total >= 0.05 && L.hours) {
+      svg += `<rect class="sk-bar ${what === "snow" ? "sk-snow" : "sk-rain"}" x="${(mid - 7).toFixed(1)}" y="${yOf(total / L.hours).toFixed(1)}" width="14" height="${(yOf(0) - yOf(total / L.hours)).toFixed(1)}"/>`;
+      svg += n(mid, yOf(total / L.hours) - 3, what === "snow" ? cmText(total) : `${num(total, 1)}${NB}mm`);
+    }
+  }
+  return `<g class="sk-sum">${svg}</g>`;
+}
+
+/**
+ * The chart over the lift hours (step 12b; one chart since step 14, drawn in two sections since step
+ * 14b): small panels over each day's lift hours - temperature at the top and the base with the 0 °C line,
+ * the wind at the top (the mean wind a line, the gusts a band over it, amber and orange above the day
+ * rules' limits, step 13c), what falls at the top - new snow in centimetres and rain in millimetres, each
+ * a lower panel of its own and only when there is any - and a strip of the visibility at the top hour by
+ * hour (step 13b).
+ *
+ * `count` 1 is "Dnes": one day with its head over it (dayHead), its lines named at their ends and its
+ * hours along the bottom. Otherwise the chart is "Predpoveď" (step 14b): chartDays' days side by side -
+ * hourly days from the first model, then summary days from the second, narrower and muted (summaryMarks)
+ * - with no heads; laid out like a meteogram, every row has the time axis under it, the hours and the
+ * days' names (a summary's "výhľad" where an hourly day has its hours). The night's snow is a mark over
+ * the snow row: between two days, and at the first day's left edge while its night is still ahead.
+ * `widthPx` is the room the page gives the chart (renderSki's `view.width`).
+ */
+function weatherChart(resort, days, count, cfg, nowMs, widthPx, models, dayEntries) {
   const tz = cfg.timezone;
   const r = cfg.rules;
   const hrs = liftHoursOf(resort, cfg);
-  const fromMs = hourly.timesMs[0] - HOUR_MS;
-  const toMs = hourly.timesMs[hourly.timesMs.length - 1];
-  const bands = dates.map((date) => [localHourMs(date, hrs.open, tz), localHourMs(date, hrs.close, tz)]);
-  // Night, lift hours, night - for every day, cut to the hours the data cover.
-  const cuts = [fromMs, ...bands.flat().filter((ms) => ms > fromMs && ms < toMs), toMs];
-  const inBand = (ms) => bands.some(([a, b]) => ms >= a && ms < b);
-  const xOf = timeScale(cuts.slice(1).map((b, i) => [cuts[i], b, inBand(cuts[i]) ? LIFT_HOUR_WIDTH : 1]));
-  const base = { xOf, bands, dayLinesMs: dates.slice(1).map((date) => localMidnightMs(date, tz)) };
-  // Only the gusts here (the second model has no wind at the stations' height): the part over a limit
-  // is filled from the limit up, as the band over the mean wind is in the lift-hours chart.
-  const ground = hourly.gustKmh.map((v) => (has(v) ? 0 : null));
-  const { body: panels, y } = stackPanels([
-    panel(hourly, "Teplota (°C)", [
-      { data: hourly.topTemp, cls: "sk-top" },
-      { data: hourly.baseTemp, cls: "sk-base" },
-    ], { ...base, refs: [{ value: 0, label: "0 °C" }] }),
-    panel(hourly, "Sneh hore (cm za hodinu)", [{ data: hourly.snowTopCm, cls: "sk-snow" }], { ...base, bars: true, floor: 0, ceil: 1 }),
-    panel(hourly, "Nárazy vetra (km/h)", [{ data: hourly.gustKmh, cls: "sk-top" }], {
-      ...base,
-      floor: 0,
-      under: (yOf) => bandZones(hourly, ground, hourly.gustKmh, gustZones(r, false), xOf, yOf),
-      refs: gustRefs(r),
-    }),
-  ]);
-  // Day labels under the last panel, each in the middle of its day.
-  let body = panels;
-  for (const date of dates) {
-    const x = (xOf(Math.max(fromMs, localMidnightMs(date, tz))) + xOf(Math.min(toMs, localMidnightMs(addDays(date, 1), tz)))) / 2;
-    body += `<text class="sk-tick" x="${x.toFixed(1)}" y="${y + 6}" text-anchor="middle">${esc(dayLabel(date))}</text>`;
-  }
-  const height = y + AXIS_H - 6;
-  // How many hours the gusts pass each limit, as the amber and orange fills show it.
-  const over = (limit) => hourly.gustKmh.filter((v) => has(v) && v > limit).length;
-  const windy = [
-    over(r.gustFairKmh) ? `nárazy nad ${r.gustFairKmh}${NB}km/h (${GUST_WORD.fair}): ${over(r.gustFairKmh)}${NB}h` : "",
-    over(r.gustBadKmh) ? `nad ${r.gustBadKmh}${NB}km/h (${GUST_WORD.bad}): ${over(r.gustBadKmh)}${NB}h` : "",
-  ].filter(Boolean);
-  const label = `Hodinový priebeh na ${resort.name}: teplota hore a dole, sneh hore a nárazy vetra${windy.length ? `; ${windy.join(", ")}` : ""}`;
-  return (
-    `<details class="sk-hourly"><summary>${esc(resort.name)} – hodinový priebeh</summary>` +
-    `<p class="sk-legend"><span><i class="sk-top"></i>hore ${num(resort.top.elevation)}${NB}m</span><span><i class="sk-base"></i>dole ${num(resort.base.elevation)}${NB}m</span>` +
-    `<span><i class="sk-liftkey"></i>prevádzka lanoviek ${hourText(hrs.open)}${NB}–${NB}${hourText(hrs.close)}</span><span>noc je na osi zúžená</span></p>` +
-    `<svg class="sk-svg" viewBox="0 0 ${CW} ${height}" role="img" aria-label="${esc(label)}">${body}</svg>` +
-    `</details>`
-  );
-}
-
-/**
- * The night's new snow at the top as a phrase (step 12b). Read on the shown day once its lifts have
- * opened it is a look back ("od včerajšej záverečnej"); before that, and for tomorrow, the night is
- * still ahead and the phrase says it is a forecast. Under half a centimetre is "poprašok", exactly
- * nothing is said as such; a missing hour is "bez údaja", never a zero.
- */
-function nightSnowText(night, date, nowMs, cfg) {
-  if (night.cm === null) return `<span class="sk-none">bez údaja</span>`;
-  const today = localDateOf(nowMs, cfg.timezone);
-  const amount = night.cm >= 0.5 ? `<b>+${num(night.cm)}${NB}cm</b>` : night.cm > 0 ? "len poprašok" : null;
-  const ahead = nowMs < night.toMs ? ` <small>(predpoveď)</small>` : "";
-  if (date === today && !ahead) return amount ? `od včerajšej záverečnej ${amount}` : "v noci nesnežilo";
-  if (date === today) return amount ? `od včerajšej záverečnej do dnešného rána ${amount}${ahead}` : `do dnešného rána nenasneží${ahead}`;
-  if (date === addDays(today, 1)) return amount ? `do zajtrajšieho rána ${amount}${ahead}` : `do zajtrajšieho rána nenasneží${ahead}`;
-  return amount ? `v noci pred týmto dňom ${amount}` : "v noci pred týmto dňom bez snehu";
-}
-
-/**
- * "Počas prevádzky" (step 12b): small charts over the resort's lift hours on one hourly axis -
- * temperature at the top and the base with the 0 °C line, wind and gusts at the top with the limits
- * the day rules use (each line named at its end), and what falls at the top: new snow in centimetres
- * and rain in millimetres, each a panel of its own and only when there is any (step 12c; a dry day
- * gets one line of text) - with the night's new snow beside them, which the cut to lift hours would
- * otherwise hide. Under them, since step 13b, a strip of the visibility at the top hour by hour - the
- * rule of the tile "now" (visibilityOf). The day is today until the
- * resort's lifts close, then tomorrow (liftDayAt); the heading names it. All from the first horizon's
- * model (`entry.liftHourly`); a day the lines do not hold falls back to the nearest one they do.
- *
- * Since step 13c the wind panel's line is the mean wind and the gusts a band over it, amber and orange
- * above the day rules' limits; the line under the charts names the model, and says so when the shown
- * day's row in "Predpoveď" comes from another one (`models.nowDates` are the days it takes from the
- * first horizon) - after the lifts close tomorrow's numbers there are the second model's.
- */
-function liftCharts(resort, entry, firstDate, cfg, nowMs, models) {
-  const L = entry.liftHourly;
-  const tz = cfg.timezone;
-  const hrs = liftHoursOf(resort, cfg);
-  const dayOf = (date) => {
-    const openMs = localHourMs(date, hrs.open, tz);
-    const closeMs = localHourMs(date, hrs.close, tz);
-    const at = [];
-    L.timesMs.forEach((t, i) => {
-      if (t >= openMs && t <= closeMs) at.push(i);
-    });
-    return { date, openMs, closeMs, at };
-  };
-  const wanted = liftDayAt(nowMs, resort, cfg);
-  const dates = wanted > firstDate ? [wanted, addDays(firstDate, 1), firstDate] : [wanted, firstDate, addDays(firstDate, 1)];
-  const view = L && L.timesMs && L.timesMs.length ? dates.map(dayOf).find((v) => v.at.filter((i) => has(L.topTempC[i])).length >= 2) : null;
   const span = `prevádzka ${hourText(hrs.open)}${NB}–${NB}${hourText(hrs.close)}`;
-  if (!view) return `<h4 class="sk-sub">Počas prevádzky <small>${span}</small></h4><p class="sk-none">Hodinové hodnoty na čas prevádzky nie sú k dispozícii.</p>`;
+  if (!days.length) return `<p class="sk-none">Hodinové hodnoty na čas prevádzky nie sú k dispozícii.</p>`;
+  const one = count === 1;
+  const scale = widthPx >= WIDE_PX ? WIDE_SCALE : 1;
+  const px = one ? Math.min(widthPx, DAY_MAX_PX) : widthPx;
+  const right = one ? END_LABEL_RIGHT : PAD.right;
+  const layout = chartColumns(days.map((d) => d.kind), px / scale, right);
+  const W = layout.width;
+  const cols = layout.cols;
+  const xOf = dayAxis(days, cols);
+  const hourlyDays = days.filter((d) => d.kind === "hourly");
 
-  const pick = (line) => view.at.map((i) => line[i]);
-  const h = { timesMs: pick(L.timesMs) };
-  const topTemp = pick(L.topTempC);
-  const baseTemp = pick(L.baseTempC);
-  const wind = pick(L.windKmh);
-  const gust = pick(L.gustKmh);
-  const precip = pick(L.precipMm);
-  const snow = pick(L.snowCm);
+  // The hourly days' values as one set of lines, a null stamp between two days.
+  const h = { timesMs: [] };
+  const lines = { topTemp: [], baseTemp: [], wind: [], gust: [], precip: [], snow: [], vis: [] };
+  const parts = [];
+  hourlyDays.forEach((d, k) => {
+    const L = d.lines;
+    if (k) {
+      h.timesMs.push(d.day.openMs - HOUR_MS / 2);
+      for (const key of Object.keys(lines)) lines[key].push(null);
+    }
+    const at = drawnAt(L, d.day);
+    const from = h.timesMs.length;
+    const lineAt = (line, i) => (line ? line[i] : null);
+    for (const i of at) {
+      h.timesMs.push(L.timesMs[i]);
+      lines.topTemp.push(L.topTempC[i]);
+      lines.baseTemp.push(L.baseTempC[i]);
+      lines.wind.push(L.windKmh[i]);
+      lines.gust.push(L.gustKmh[i]);
+      lines.precip.push(L.precipMm[i]);
+      lines.snow.push(L.snowCm[i]);
+      lines.vis.push(cfg.weather.visibility ? { ...visibilityOf({ inCloud: lineAt(L.topInCloud, i), precipMm: L.precipMm[i], tempC: L.topTempC[i], visibilityM: lineAt(L.visibilityM, i) }, cfg), m: lineAt(L.visibilityM, i) } : null);
+    }
+    const col = cols[days.indexOf(d)];
+    parts.push({ d, from, to: h.timesMs.length - 1, col });
+  });
   // What falls at the top is snow in centimetres or rain in millimetres, never both in one hour; an
   // hour whose kind is unknown (no temperature) is neither. A skier counts snow in centimetres.
-  const rain = precip.map((v, i) => (has(v) && has(snow[i]) ? (snow[i] > 0 ? 0 : v) : null));
-  // The hours that end within the lift day: the first stamp's hour ends as the lifts open.
-  const inDay = (i) => h.timesMs[i] > view.openMs;
-  const dayHours = (line) => line.filter((_, i) => inDay(i));
-  const sum = (line) => (dayHours(line).length && dayHours(line).every(has) ? dayHours(line).reduce((a, b) => a + b, 0) : null);
-  const daySnow = sum(snow);
-  const dayRain = sum(rain);
-  // Worth a panel from what rounds to 0.1 over the day (a trace is "none", as in the words below);
-  // with an hour missing, from one such hour.
-  const worth = (total, line) => (has(total) ? total >= 0.05 : dayHours(line).some((v) => has(v) && v >= 0.05));
-  const anySnow = worth(daySnow, snow);
-  const anyRain = worth(dayRain, rain);
-  // The visibility at the top hour by hour, by the tile's rule (step 13b); none without the config.
-  const lineAt = (line, i) => (line ? line[i] : null);
-  const vis = cfg.weather.visibility
-    ? view.at.map((i) => ({ ...visibilityOf({ inCloud: lineAt(L.topInCloud, i), precipMm: L.precipMm[i], tempC: L.topTempC[i], visibilityM: lineAt(L.visibilityM, i) }, cfg), m: lineAt(L.visibilityM, i) }))
-    : null;
-  const xOf = timeScale([[view.openMs, view.closeMs, 1]], END_LABEL_RIGHT);
-  const nowX = nowMs >= view.openMs && nowMs <= view.closeMs ? xOf(nowMs) : null;
-  const base = { xOf, nowX, right: END_LABEL_RIGHT };
-  const r = cfg.rules;
-  // "teraz" stands above the first panel, in a row of its own, clear of the hours under the last one.
+  const rain = lines.precip.map((v, i) => (has(v) && has(lines.snow[i]) ? (lines.snow[i] > 0 ? 0 : v) : null));
+  const sums = days.filter((d) => d.kind === "summary");
+
+  // The night before each day: the day's own model where it holds the whole night, else the other's.
+  // The night before the first day only while it is still ahead or under way (step 14b: the line of
+  // text over "Dnes" is gone) - read in the afternoon, "Dnes" does not look back on a night that is over.
+  const nights = days
+    .map((d, k) => {
+      const other = d.kind === "hourly" ? (sums[0] ? sums[0] : null) : hourlyDays[0] || null;
+      let night = nightSnow(d.lines, d.date, resort, cfg);
+      let model = d.model;
+      if (night.cm === null && other) {
+        const alt = nightSnow(other.lines, d.date, resort, cfg);
+        if (alt.cm !== null) {
+          night = alt;
+          model = other.model;
+        }
+      }
+      return { ...night, k, model };
+    })
+    .filter((n) => n.k > 0 || nowMs < n.toMs);
+  const shownNights = nights.filter((n) => n.cm === null || n.cm >= 0.05);
+  const anySnow = lines.snow.some((v) => has(v) && v >= 0.05) || sums.some((d) => has(d.day.snowCm) && d.day.snowCm >= 0.05) || shownNights.some((n) => n.cm !== null);
+  const anyRain = rain.some((v) => has(v) && v >= 0.05) || sums.some((d) => has(d.day.rainMm) && d.day.rainMm >= 0.05);
+
+  const nowX = hourlyDays.some((d) => nowMs >= d.day.openMs && nowMs <= d.day.closeMs) ? xOf(nowMs) : null;
+  const base = { xOf, cols, nowX, right, ends: one, width: W };
   const top = has(nowX) ? NOW_ROW_H : 0;
-  const charts = stackPanels([
+  const over = (what) => (yOf) => sums.map((d) => summaryMarks(what, d.day, cols[days.indexOf(d)], yOf, r)).join("");
+  const extra = (f) => sums.flatMap((d) => f(d.day)).filter(has);
+  // The nights' snow over the snow panel: in the gap between two days the words that fit between the
+  // neighbours; the first day's night starts at its left edge. Left to right, each word keeps clear of
+  // the one before it as drawn, and takes at most half the way to the next one.
+  const at = (n) => (n.k === 0 ? cols[0].x0 : cols[n.k].x0 - DAY_GAP / 2);
+  let prevRight = -Infinity;
+  const marks = shownNights.map((n) => {
+    const x = at(n);
+    const next = shownNights.find((m) => m.k === n.k + 1);
+    const ahead = (next ? (at(next) - x) / 2 : W - x) - 2;
+    const room = n.k === 0 ? ahead - 2 : 2 * Math.min(x - Math.max(prevRight, PAD.left - 8) - 4, ahead);
+    const amount = n.cm === null ? "–" : `+${cmText(n.cm)}`;
+    const text = [`v noci ${amount}`, `noc ${amount}`, amount].find((t) => t.length * DAY_CHAR_W <= room) || amount;
+    prevRight = n.k === 0 ? x + text.length * DAY_CHAR_W : x + (text.length * DAY_CHAR_W) / 2;
+    const tip = `Nový sneh hore v noci pred dňom ${headName(days[n.k].date, nowMs, cfg)} (${clockOf(n.fromMs, tz)}–${clockOf(n.toMs, tz)}): ${n.cm === null ? "bez údaja" : cmText(n.cm)}, model ${n.model}`;
+    // The word over the gap between the two days (or over the first day's edge), a short line down to it.
+    return {
+      x,
+      svg: (y, y0) =>
+        `<line class="sk-nighttick" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${y + 3}" y2="${y0 + 8}"/>` +
+        `<text class="sk-nightmark${n.cm === null ? " sk-v-none" : ""}" x="${x.toFixed(1)}" y="${y}" text-anchor="${n.k === 0 ? "start" : "middle"}"><title>${esc(tip)}</title>${esc(text)}</text>`,
+    };
+  });
+
+  const rows = [
     panel(h, "Teplota (°C)", [
-      { data: topTemp, cls: "sk-top" },
-      { data: baseTemp, cls: "sk-base" },
-    ], { ...base, refs: [{ value: 0, label: "", cls: "sk-zero" }] }),
+      { data: lines.topTemp, cls: "sk-top" },
+      { data: lines.baseTemp, cls: "sk-base" },
+    ], { ...base, refs: [{ value: 0, cls: "sk-zero" }], extra: extra((L) => [L.topTemp && L.topTemp.min, L.topTemp && L.topTemp.max, L.baseTemp && L.baseTemp.min, L.baseTemp && L.baseTemp.max]), over: over("temp"), room: sums.length ? "both" : null }),
     // The mean wind at the station's height is the line; the gusts are a band from it up, its part
     // above the day rules' limits amber and orange. Where the model's gust is under the mean wind
     // (it is the cell's, 10 m above its ground) the band is empty and only the gusts' thin line shows.
     panel(h, "Vietor hore (km/h)", [
-      { data: gust, cls: "sk-gust", label: "nárazy", labelCls: "sk-soft" },
-      { data: wind, cls: "sk-mean", label: "priemer", labelCls: "sk-strong" },
-    ], { ...base, floor: 0, under: (yOf) => bandZones(h, wind, gust, gustZones(r, true), xOf, yOf), refs: gustRefs(r) }),
-    // A panel only for what falls: a dry day gets one line of text under the charts instead.
-    ...(anySnow ? [panel(h, "Nový sneh hore (cm za hodinu)", [{ data: snow, cls: "sk-snow" }], { ...base, bars: true, floor: 0, ceil: 1 })] : []),
-    ...(anyRain ? [panel(h, "Dážď hore (mm za hodinu)", [{ data: rain, cls: "sk-rain" }], { ...base, bars: true, floor: 0, ceil: 1 })] : []),
-  ], top);
+      { data: lines.gust, cls: "sk-gust", label: "nárazy", labelCls: "sk-soft" },
+      { data: lines.wind, cls: "sk-mean", label: "priemer", labelCls: "sk-strong" },
+    ], { ...base, floor: 0, under: (yOf) => bandZones(h, lines.wind, lines.gust, gustZones(r, true), xOf, yOf), refs: gustRefs(r), key: gustKey(r, one), extra: extra((L) => [L.windKmh, L.gustKmh]), over: over("wind"), room: sums.length ? "up" : null }),
+    // A panel only for what falls: a dry stretch gets one line of text under the chart instead.
+    ...(anySnow ? [panel(h, "Nový sneh hore (cm za hodinu)", [{ data: lines.snow, cls: "sk-snow" }], { ...base, height: FALL_H, bars: true, floor: 0, ceil: 1, marks, extra: extra((L) => [has(L.snowCm) && L.hours ? L.snowCm / L.hours : null]), over: over("snow"), room: sums.length ? "up" : null })] : []),
+    ...(anyRain ? [panel(h, "Dážď hore (mm za hodinu)", [{ data: rain, cls: "sk-rain" }], { ...base, height: FALL_H, bars: true, floor: 0, ceil: 1, extra: extra((L) => [has(L.rainMm) && L.hours ? L.rainMm / L.hours : null]), over: over("rain"), room: sums.length ? "up" : null })] : []),
+  ];
+  const visParts = cfg.weather.visibility
+    ? parts.map((p) => ({ name: one ? "" : headName(p.d.date, nowMs, cfg), timesMs: h.timesMs.slice(p.from, p.to + 1), cells: lines.vis.slice(p.from, p.to + 1), x0: p.col.x0, x1: p.col.x1, words: p.col.x1 - p.col.x0 >= NARROW_DAY }))
+    : [];
+
+  // The hours along an hourly day: as many as fit, a narrow day of "Predpoveď" only its first and last.
+  const hoursOf = (p) => {
+    const first = Math.ceil(hrs.open);
+    const last = Math.floor(hrs.close);
+    const perHour = (p.col.x1 - p.col.x0) / (hrs.close - hrs.open);
+    if (!one && p.col.x1 - p.col.x0 < NARROW_DAY) return [first, last];
+    // A label is about 26 units wide; the first one starts at the day's edge, so the next one, centred,
+    // needs some 40 units of way to clear it (and the last one, ending at the other edge, as much).
+    const every = Math.max(one && last - first > 10 ? 2 : 1, [1, 2, 3, 4].find((k) => k * perHour >= 40) || 4);
+    const shown = [];
+    for (let hour = first; hour <= last; hour += every) shown.push(hour);
+    // Away from "Dnes" every day ends with its closing hour; the one before it gives way when too close.
+    if (!one && shown[shown.length - 1] !== last) {
+      if ((last - shown[shown.length - 1]) * perHour < 40) shown.pop();
+      shown.push(last);
+    }
+    return shown;
+  };
+  // The time axis: the hours of each hourly day at `yHours`; with `yDays` (step 14b) under them each
+  // day's name, and a summary's "výhľad" where an hourly day has its hours.
+  const axis = (yHours, yDays) => {
+    let svg = "";
+    for (const p of parts) {
+      const first = Math.ceil(hrs.open);
+      const last = Math.floor(hrs.close);
+      for (const hour of hoursOf(p)) {
+        const x = xOf(localHourMs(p.d.date, hour, tz));
+        const anchor = hour === first && hrs.open === first ? "start" : hour === last && !one ? "end" : "middle";
+        svg += `<text class="sk-tick" x="${x.toFixed(1)}" y="${yHours}" text-anchor="${anchor}">${hour}:00</text>`;
+      }
+    }
+    if (has(yDays)) {
+      days.forEach((d, k) => {
+        const c = cols[k];
+        const mid = ((c.x0 + c.x1) / 2).toFixed(1);
+        if (d.kind === "summary") svg += `<text class="sk-sumtag" x="${mid}" y="${yHours}" text-anchor="middle">výhľad</text>`;
+        svg += `<text class="sk-daytick" x="${mid}" y="${yDays}" text-anchor="middle">${esc(axisDayName(d.date, nowMs, cfg, c.x1 - c.x0 + DAY_GAP - 4))}</text>`;
+      });
+    }
+    return svg;
+  };
+  const withAxes = (list) => (one ? list : list.flatMap((p) => [p, { svg: axis(DAYS_AXIS.hours, DAYS_AXIS.days), height: DAYS_AXIS.height }]));
+  const charts = stackPanels(withAxes(rows), top);
   // The strip under them, out of the hours' hover strips: each of its spans names itself.
-  const strip = vis ? stackPanels([visibilityStrip(h, vis, base, tz)], charts.y) : null;
+  const strip = visParts.length ? stackPanels(withAxes([visibilityStrip(visParts, base, tz)]), charts.y) : null;
   const y = strip ? strip.y : charts.y;
   let body = charts.body + (strip ? strip.body : "");
   if (has(nowX)) {
-    const anchor = nowX < PAD.left + 16 ? "start" : nowX > CW - END_LABEL_RIGHT - 16 ? "end" : "middle";
+    const anchor = nowX < PAD.left + 16 ? "start" : nowX > cols[cols.length - 1].x1 - 16 ? "end" : "middle";
     body += `<text class="sk-nowlabel" x="${nowX.toFixed(1)}" y="9" text-anchor="${anchor}">teraz</text>`;
   }
-  // Hours along the bottom; every other one once there are too many to fit.
-  const first = Math.ceil(hrs.open);
-  const last = Math.floor(hrs.close);
-  const every = last - first > 10 ? 2 : 1;
-  for (let hour = first; hour <= last; hour += every) {
-    const x = xOf(localHourMs(view.date, hour, tz));
-    body += `<text class="sk-tick" x="${x.toFixed(1)}" y="${y + 6}" text-anchor="${hour === first && hrs.open === first ? "start" : "middle"}">${hour}:00</text>`;
-  }
-  const height = y + AXIS_H - 6;
+  // "Dnes" has its hours once, along the bottom.
+  if (one) body += axis(y + 6, null);
+  const height = one ? y + AXIS_H - 6 : y - 8;
   // One strip per hour over all the panels: pointing at it names that hour's values.
   const unit = (v, u, digits = 0) => (has(v) ? `${num(v, digits)}${NB}${u}` : "–");
-  const fell = (i) => (!has(precip[i]) || !has(snow[i]) ? "zrážky –" : snow[i] > 0 ? `nový sneh ${unit(snow[i], "cm", 1)}` : precip[i] > 0 ? `dážď ${unit(precip[i], "mm", 1)}` : "bez zrážok");
+  const fell = (i) => (!has(lines.precip[i]) || !has(lines.snow[i]) ? "zrážky –" : lines.snow[i] > 0 ? `nový sneh ${unit(lines.snow[i], "cm", 1)}` : lines.precip[i] > 0 ? `dážď ${unit(lines.precip[i], "mm", 1)}` : "bez zrážok");
   // The level, its cause and the visibility model's distance: "viditeľnosť zlá: hore v oblaku (v okolí 12 km)".
   const km = (m) => `${num(m / 1000, m < 10000 ? 1 : 0)}${NB}km`;
   const sight = (c) => {
-    if (!c.level) return "viditeľnosť –";
+    if (!c || !c.level) return "viditeľnosť –";
     const far = has(c.m) ? (c.cause === "fog" || c.cause === "haze" ? ` (${km(c.m)})` : ` (v okolí ${km(c.m)})`) : "";
     return `viditeľnosť ${VIS_WORD[c.level]}${c.cause ? `: ${VIS_CAUSE[c.cause]}` : ""}${far}`;
   };
-  h.timesMs.forEach((t, i) => {
-    const a = xOf(t - HOUR_MS / 2);
-    const b = xOf(t + HOUR_MS / 2);
-    const tip =
-      `${Number(localParts(t, tz).hour)}:${localParts(t, tz).minute} · teplota hore ${unit(topTemp[i], "°C", 1)}, dole ${unit(baseTemp[i], "°C", 1)}` +
-      ` · vietor ${unit(wind[i], "km/h")}, nárazy ${unit(gust[i], "km/h")} · ${fell(i)}` +
-      (vis ? ` · ${sight(vis[i])}` : "");
-    body += `<rect class="sk-hit" x="${a.toFixed(1)}" y="${top + PAD.top}" width="${(b - a).toFixed(1)}" height="${charts.y - 8 - PAD.bottom - top - PAD.top}"><title>${esc(tip)}</title></rect>`;
-  });
+  const hitTop = top + PAD.top;
+  const hitH = charts.y - 8 - PAD.bottom - top - PAD.top;
+  for (const p of parts) {
+    const clamp = (x) => Math.min(Math.max(x, p.col.x0), p.col.x1);
+    for (let i = p.from; i <= p.to; i++) {
+      const t = h.timesMs[i];
+      const a = clamp(xOf(t - HOUR_MS / 2));
+      const b = clamp(xOf(t + HOUR_MS / 2));
+      const tip =
+        `${one ? "" : `${headName(p.d.date, nowMs, cfg)}, `}${clockOf(t, tz)} · teplota hore ${unit(lines.topTemp[i], "°C", 1)}, dole ${unit(lines.baseTemp[i], "°C", 1)}` +
+        ` · vietor ${unit(lines.wind[i], "km/h")}, nárazy ${unit(lines.gust[i], "km/h")} · ${fell(i)}` +
+        (cfg.weather.visibility ? ` · ${sight(lines.vis[i])}` : "");
+      body += `<rect class="sk-hit" x="${a.toFixed(1)}" y="${hitTop}" width="${(b - a).toFixed(1)}" height="${hitH}"><title>${esc(tip)}</title></rect>`;
+    }
+  }
+  for (const d of sums) {
+    const c = cols[days.indexOf(d)];
+    const tip = `${headName(d.date, nowMs, cfg)} · výhľad, súhrn prevádzky z modelu ${d.model}: ${summaryWords(d.day, r).join(" · ")}`;
+    body += `<rect class="sk-hit" x="${c.x0.toFixed(1)}" y="${hitTop}" width="${(c.x1 - c.x0).toFixed(1)}" height="${hitH}"><title>${esc(tip)}</title></rect>`;
+  }
 
   // The same in words, for a reader who cannot see the chart.
   const known = (line) => line.filter(has);
   const span2 = (line, u) => (known(line).length ? range(Math.min(...known(line)), Math.max(...known(line)), u) : null);
   const peak = (line) => (known(line).length ? Math.max(...known(line)) : null);
-  // The hours whose gusts pass a limit - what the amber and orange fills show.
-  const over = (limit) => {
-    const hours = h.timesMs.filter((_, i) => has(gust[i]) && gust[i] > limit);
-    return hours.length ? `nad ${limit}${NB}km/h (${limit === r.gustBadKmh ? GUST_WORD.bad : GUST_WORD.fair}) ${hourRuns(hours, tz)}` : "";
+  const hourlyWords = (p) => {
+    const sl = (line) => line.slice(p.from, p.to + 1);
+    const times = h.timesMs.slice(p.from, p.to + 1);
+    const gust = sl(lines.gust);
+    // The hours whose gusts pass a limit - what the amber and orange fills show.
+    const overAt = (limit) => {
+      const hours = times.filter((_, i) => has(gust[i]) && gust[i] > limit);
+      return hours.length ? `nad ${limit}${NB}km/h (${limit === r.gustBadKmh ? GUST_WORD.bad : GUST_WORD.fair}) ${hourRuns(hours, tz)}` : "";
+    };
+    const gusts = has(peak(gust)) ? [`nárazy do ${num(peak(gust))}${NB}km/h`, overAt(r.gustFairKmh), overAt(r.gustBadKmh)].filter(Boolean).join(", ") : "";
+    const L = p.d.day;
+    const fall = [has(L.snowCm) && L.snowCm >= 0.05 ? `nový sneh hore ${num(L.snowCm, 1)}${NB}cm` : "", has(L.rainMm) && L.rainMm >= 0.05 ? `dážď hore ${num(L.rainMm, 1)}${NB}mm` : ""].filter(Boolean);
+    const dry = has(L.snowCm) && has(L.rainMm) && !fall.length;
+    const vis = sl(lines.vis);
+    return [
+      span2(sl(lines.topTemp), "°C") ? `teplota hore ${span2(sl(lines.topTemp), "°C")}` : "",
+      span2(sl(lines.baseTemp), "°C") ? `dole ${span2(sl(lines.baseTemp), "°C")}` : "",
+      has(peak(sl(lines.wind))) ? `vietor hore do ${num(peak(sl(lines.wind)))}${NB}km/h` : "",
+      gusts,
+      ...fall,
+      dry ? "bez zrážok" : "",
+      cfg.weather.visibility ? `viditeľnosť hore ${sightRuns(vis, times, tz)}` : "",
+    ].filter(Boolean);
   };
-  const gusts = has(peak(gust)) ? [`nárazy do ${num(peak(gust))}${NB}km/h`, over(r.gustFairKmh), over(r.gustBadKmh)].filter(Boolean).join(", ") : "";
-  const fall = [
-    has(daySnow) && daySnow >= 0.05 ? `nový sneh hore ${num(daySnow, 1)}${NB}cm` : "",
-    has(dayRain) && dayRain >= 0.05 ? `dážď hore ${num(dayRain, 1)}${NB}mm` : "",
-  ].filter(Boolean);
-  const dry = has(daySnow) && has(dayRain) && !fall.length;
-  const words = [
-    span2(topTemp, "°C") ? `teplota hore ${span2(topTemp, "°C")}` : "",
-    span2(baseTemp, "°C") ? `dole ${span2(baseTemp, "°C")}` : "",
-    has(peak(wind)) ? `vietor hore do ${num(peak(wind))}${NB}km/h` : "",
-    gusts,
-    ...fall,
-    dry ? "bez zrážok" : "",
-    vis ? `viditeľnosť hore ${sightRuns(vis, h.timesMs, tz)}` : "",
-  ].filter(Boolean);
-  const name = dayName(view.date, nowMs, cfg);
-  const label = `${resort.name}, ${name}, ${span}: ${words.join("; ")}`;
-  const night = nightSnow(L, view.date, resort, cfg);
-  const forecast = view.date !== localDateOf(nowMs, tz);
-  // Without a panel of snow or rain the precipitation is one line: none, or not known.
-  const noPanel = anySnow || anyRain ? "" : `<p class="sk-dry">Zrážky hore počas prevádzky: ${dry ? "žiadne" : `<span class="sk-none">bez údaja</span>`}</p>`;
-  // Snow and rain on one day: their two colours named once more above the charts.
-  const both = anySnow && anyRain ? `<span><i class="sk-snowkey"></i>nový sneh</span><span><i class="sk-rainkey"></i>dážď</span>` : "";
-  // Which model the numbers are - and that the day's row in "Predpoveď" is another's when it is.
-  const other = models && models.nowDates && !models.nowDates.includes(view.date) && models.short ? ` Tento deň je v Predpovedi z modelu ${esc(models.short)}, preto sa jeho čísla môžu líšiť.` : "";
-  const source = models && models.now ? `<p class="sk-src">Grafy a nočný sneh: model ${esc(models.now)}.${other}</p>` : "";
+  // The night's snow opens the sentence of the day it leads to, so it cannot be read as the day before's.
+  const nightWords = (k) => {
+    const night = shownNights.find((n) => n.k === k);
+    return night ? [`v noci pred týmto dňom nový sneh ${night.cm === null ? "bez údaja" : cmText(night.cm)}`] : [];
+  };
+  let label;
+  if (one) {
+    label = `${resort.name}, ${dayName(days[0].date, nowMs, cfg)}, ${span}: ${[...nightWords(0), ...hourlyWords(parts[0])].join("; ")}`;
+  } else {
+    const said = days.map((d, k) => {
+      const words = d.kind === "hourly" ? hourlyWords(parts.find((p) => p.d === d)) : summaryWords(d.day, r);
+      const name = headName(d.date, nowMs, cfg);
+      return `${name[0].toUpperCase()}${name.slice(1)}${d.kind === "summary" ? ` (výhľad, súhrn z modelu ${d.model})` : ""}: ${[...nightWords(k), ...words].join("; ")}.`;
+    });
+    label = `${resort.name}, predpoveď na ${days.length} ${days.length > 4 ? "dní" : "dni"}, ${span}. ${said.join(" ")}`;
+  }
+
+  const dry = !anySnow && !anyRain && days.every((d) => has(d.day.snowCm) && has(d.day.rainMm));
+  const noPanel = anySnow || anyRain ? "" : `<p class="sk-dry">Zrážky hore počas prevádzky${one ? "" : " v týchto dňoch"}: ${dry ? "žiadne" : `<span class="sk-none">bez údaja</span>`}</p>`;
+  // Which model each day of "Predpoveď" is from - and that the summaries are the less sure outlook.
+  const names = (list) => list.map((d) => headName(d.date, nowMs, cfg)).join(", ");
+  const source = one
+    ? ""
+    : `<p class="sk-src">${hourlyDays.length ? `Hodinové dni (${esc(names(hourlyDays))}): model ${esc(models.now)}. ` : ""}${sums.length ? `Súhrny (${esc(names(sums))}): model ${esc(models.short)} – menej presný výhľad. ` : ""}Nočný sneh je z modelu nasledujúceho dňa.</p>`;
+  // The head over "Dnes": a grid with the plot's margins, in shares of its width.
+  const pct = (v) => `${((v / W) * 100).toFixed(3)}%`;
+  const heads = one ? `<div class="sk-dheads" style="grid-template-columns:${pct(cols[0].x0)} ${pct(cols[0].x1 - cols[0].x0)} ${pct(W - cols[0].x1)}" aria-hidden="true"><span></span>${dayHead(days[0], cfg, dayEntries[days[0].date])}<span></span></div>` : "";
+  const pxW = Math.round(W * scale);
+  const plot =
+    `<div class="sk-plot${layout.scroll ? " sk-wide" : ""}" style="width:${pxW}px">` +
+    heads +
+    `<svg class="sk-svg sk-liftsvg" viewBox="0 0 ${W.toFixed(0)} ${height}" role="img" aria-label="${esc(label)}">${body}</svg>` +
+    `</div>`;
   return (
-    `<h4 class="sk-sub"><span>Počas prevádzky: ${esc(name)}</span> <small>${forecast ? "predpoveď · " : ""}${span}</small></h4>` +
-    `<p class="sk-night">Nočný sneh hore: ${nightSnowText(night, view.date, nowMs, cfg)}</p>` +
-    // The wind's two lines are named at their ends, the precipitation panels by their titles.
-    `<p class="sk-legend"><span><i class="sk-top"></i>hore ${num(resort.top.elevation)}${NB}m</span><span><i class="sk-base"></i>dole ${num(resort.base.elevation)}${NB}m</span>${both}</p>` +
-    `<svg class="sk-svg sk-liftsvg" viewBox="0 0 ${CW} ${height}" role="img" aria-label="${esc(label)}">${body}</svg>` +
+    // The wind's two lines are named at their ends or in the row's title, the precipitation panels by their titles.
+    `<p class="sk-legend"><span><i class="sk-top"></i>hore ${num(resort.top.elevation)}${NB}m</span><span><i class="sk-base"></i>dole ${num(resort.base.elevation)}${NB}m</span></p>` +
+    `<div class="sk-scroll">${plot}</div>` +
     noPanel +
     source
   );
 }
 
 // ---------------------------------------------------------------------------
-// The weather at three heights: "now" and the days ahead (step 11b)
+// The weather "now" (step 11b; a row of key values since step 12b)
 // ---------------------------------------------------------------------------
 
 /** The weather pictograms, drawn once and referenced by every cell. Strokes take the text colour of
@@ -744,11 +1107,6 @@ function skyMark(sky) {
 
 const DASH = `<span class="sk-none">–</span>`;
 const has = (v) => v !== null && v !== undefined;
-
-/** "dole / 1 396 m" - the column heads shared by both tables of a resort. */
-function levelHead(resort) {
-  return LEVEL_ROLES.map((role) => `<th scope="col" title="${esc(resort[role] ? resort[role].name : "")}"><b>${LEVEL_NAME[role]}</b>${resort[role] ? `${num(resort[role].elevation)}${NB}m` : ""}</th>`).join("");
-}
 
 /** The index of the hourly stamp nearest to `nowMs`, or -1 without any. */
 function nearestHour(timesMs, nowMs) {
@@ -784,18 +1142,19 @@ function levelFact(ava, resort, liftDate, nowMs, cfg) {
 }
 
 /**
- * "Počasie" for one resort, first part (step 12b): the model's "now" as one row of key values instead
- * of the table of three heights - temperature at the top and at the base (the base marked once it is
- * above 0 °C: rain and a wet run down to the valley), wind and gusts at the top, the sky and the
- * hour's precipitation as one value (the top station's, with a note when it rains at the base), and
- * the visibility at the top (step 13, a word with its cause; "zlá" marked like a warm base) and the
- * avalanche level. From the model hour nearest to `nowMs` (the snapshot carries the hours after its
- * fetch); it is a model value, not a measurement, and the heading says for which hour.
+ * "Počasie teraz" for one resort (step 12b): the model's "now" as one row of key values - temperature
+ * at the top and at the base, wind and gusts at the top, the sky and the hour's precipitation as one
+ * value (the top station's, with a note when it rains at the base), the visibility at the top (step 13,
+ * a word with its cause) and the avalanche level. A value past a limit gets the warning ground, with
+ * words that say why (step 14; until then only the base and the visibility): the top or the base above
+ * 0 °C ("nad nulou": rain, wet snow), gusts over the day rules' first limit, rain at the top, and "zlá"
+ * visibility. From the model hour nearest to `nowMs` (the snapshot carries the hours after its fetch);
+ * it is a model value, not a measurement, and the heading says for which hour.
  */
 function nowFacts(resort, entry, cfg, ava, liftDate, nowMs) {
   const cur = entry.current;
   const i = cur ? nearestHour(cur.timesMs, nowMs) : -1;
-  if (i < 0) return `<h3>Počasie</h3><p class="sk-none">Aktuálne hodnoty modelu nie sú k dispozícii.</p>`;
+  if (i < 0) return `<h3>Počasie teraz</h3><p class="sk-none">Aktuálne hodnoty modelu nie sú k dispozícii.</p>`;
   const t = cur.timesMs[i];
   const old = Math.abs(t - nowMs) > 90 * 60_000;
   const top = cur.levels.top;
@@ -803,12 +1162,16 @@ function nowFacts(resort, entry, cfg, ava, liftDate, nowMs) {
   const height = (role) => (resort[role] ? ` <small>${num(resort[role].elevation)}${NB}m</small>` : "");
   const fact = (label, value, cls = "") => `<div${cls ? ` class="${cls}"` : ""}><dt>${label}</dt><dd>${value}</dd></div>`;
   const temp = (L) => (L && has(L.tempC[i]) ? `${num(L.tempC[i], 1)}${NB}°C` : DASH);
-  const warm = !!base && has(base.tempC[i]) && base.tempC[i] > 0;
+  const warm = (L) => !!L && has(L.tempC[i]) && L.tempC[i] > 0;
+  const r = cfg.rules;
   const gust = cur.gustKmh[i];
-  const wind = (top && has(top.windKmh[i]) ? `${num(top.windKmh[i])}${NB}km/h` : DASH) + (has(gust) ? `<small>nárazy do ${num(gust)}${NB}km/h</small>` : "");
+  const windy = has(gust) && gust > r.gustFairKmh;
+  const limit = windy ? ` · ${gust > r.gustBadKmh ? GUST_WORD.bad : GUST_WORD.fair}` : "";
+  const wind = (top && has(top.windKmh[i]) ? `${num(top.windKmh[i])}${NB}km/h` : DASH) + (has(gust) ? `<small>nárazy do ${num(gust)}${NB}km/h${limit}</small>` : "");
   // One sky for the resort: the top station's, where the skiing is.
   const S = top || base;
   let sky = DASH;
+  const raining = !!top && top.sky[i] === "rain";
   if (S) {
     const notes = [];
     // Snow in centimetres of new snow, rain in millimetres - as in the charts below.
@@ -820,20 +1183,21 @@ function nowFacts(resort, entry, cfg, ava, liftDate, nowMs) {
   }
   const vis = visibilityAt(cur, i, cfg);
   const sight = vis.level ? VIS_WORD[vis.level] + (vis.cause ? `<small>${VIS_CAUSE[vis.cause]}</small>` : "") : DASH;
+  const above = (L) => temp(L) + (warm(L) ? `<small>nad nulou</small>` : "");
   return (
-    `<h3>Počasie <small>${old ? "posledná hodina v dátach" : "teraz · model pre"} ${esc(clockLabel(t, nowMs, cfg.timezone))}</small></h3>` +
+    `<h3>Počasie teraz <small>${old ? "posledná hodina v dátach" : "model pre"} ${esc(clockLabel(t, nowMs, cfg.timezone))}</small></h3>` +
     `<dl class="sk-facts">` +
-    fact(`Hore${height("top")}`, temp(top)) +
-    fact(`Dole${height("base")}`, temp(base) + (warm ? `<small>nad nulou</small>` : ""), warm ? "sk-warm" : "") +
-    fact("Vietor hore", wind) +
-    fact("Obloha a zrážky", sky) +
-    fact("Viditeľnosť hore", sight, vis.level === "poor" ? "sk-poor" : "") +
+    fact(`Hore${height("top")}`, above(top), warm(top) ? "sk-over" : "") +
+    fact(`Dole${height("base")}`, above(base), warm(base) ? "sk-over" : "") +
+    fact("Vietor hore", wind, windy ? "sk-over" : "") +
+    fact("Obloha a zrážky", sky, raining ? "sk-over" : "") +
+    fact("Viditeľnosť hore", sight, vis.level === "poor" ? "sk-over" : "") +
     fact(`Lavíny <small>stupeň 1–5</small>`, levelFact(ava, resort, liftDate, nowMs, cfg)) +
     `</dl>`
   );
 }
 
-/** "dnes · streda 9. 12." - the day's name in the forecast table. */
+/** "dnes · streda 9. 12." - the day's name in the powder headline and in the label of the "Dnes" chart. */
 function dayName(isoDate, nowMs, cfg) {
   const d = utcDate(isoDate);
   const weekday = new Intl.DateTimeFormat("sk-SK", { weekday: "long", timeZone: "UTC" }).format(d);
@@ -852,52 +1216,6 @@ function powderNote(day) {
   return ps.probability >= POWDER_LINE_FROM ? `<span>prašan do rána ${pct(ps.probability)}</span>` : "";
 }
 
-/** One station on one day: sky, temperature, wind, new snow to the morning, the lift hours'
- * precipitation when there is any, and the model's snow depth. Each fact is a short line of its own. */
-function dayCell(L, cfg) {
-  if (!L || (!has(L.tempMin) && !L.sky && !has(L.newSnowCm))) return `<td><span class="sk-none">Nedostatok dát</span></td>`;
-  const lines = [];
-  if (has(L.windKmh)) lines.push(`vietor ${num(L.windKmh)}${NB}km/h`);
-  if (has(L.newSnowCm)) lines.push(`<b>nový sneh ${num(L.newSnowCm)}${NB}cm</b>`);
-  // The lift hours' own precipitation, once it is more than a trace: rain in mm, snow as what it adds.
-  if (has(L.rainMm) && L.rainMm >= DAY_PRECIP_FROM_MM) lines.push(`dážď ${num(L.rainMm, 1)}${NB}mm`);
-  if (has(L.snowDayCm) && L.snowDayCm >= DAY_PRECIP_FROM_MM * cfg.rules.snowCmPerMm) lines.push(`cez deň +${num(L.snowDayCm, 1)}${NB}cm`);
-  if (has(L.depthCm)) lines.push(`pokrývka ${num(L.depthCm)}${NB}cm`);
-  return (
-    `<td>${skyMark(L.sky)}` +
-    `<span class="sk-temp">${has(L.tempMin) ? esc(range(L.tempMin, L.tempMax, "°C")) : "–"}</span>` +
-    lines.map((l) => `<small>${l}</small>`).join("") +
-    `</td>`
-  );
-}
-
-/**
- * The days ahead for one resort: one block per day - a head with the day, the cell's gusts and sun
- * and the powder chance, then the three stations side by side. Days past `near` carry the class the
- * "3 dni" switch hides.
- */
-function daysTable(resort, days, cfg, nowMs, near) {
-  const body = days
-    .map((day, i) => {
-      const meta = [];
-      if (has(day.maxGustKmh)) meta.push(`nárazy do ${num(day.maxGustKmh)}${NB}km/h`);
-      if (has(day.sunHours)) meta.push(`slnko ${num(day.sunHours, 1)}${NB}h`);
-      const powder = powderNote(day);
-      return (
-        `<tbody class="sk-day${i >= near ? " sk-far" : ""}">` +
-        `<tr class="sk-dayhead"><th colspan="3" scope="rowgroup"><div><span class="sk-dayname">${esc(dayName(day.date, nowMs, cfg))}</span>` +
-        `${powder ? `<span class="sk-powder">${powder}</span>` : ""}${meta.length ? `<span class="sk-daymeta">${meta.join(" · ")}</span>` : ""}</div></th></tr>` +
-        `<tr>${LEVEL_ROLES.map((role) => dayCell(day.levels ? day.levels[role] : null, cfg)).join("")}</tr>` +
-        `</tbody>`
-      );
-    })
-    .join("");
-  return (
-    `<table class="sk-lv sk-days"><caption>${esc(resort.name)}: predpoveď po dňoch dole, v strede a hore</caption>` +
-    `<thead><tr>${levelHead(resort)}</tr></thead>${body}</table>`
-  );
-}
-
 /** The first shown day whose powder chance reaches the flag threshold, as the resort's headline. */
 function powderFlag(days, cfg, nowMs) {
   const day = days.find((d) => d.powderSnow && d.powderSnow.alert && d.powderSnow.stage);
@@ -908,11 +1226,6 @@ function powderFlag(days, cfg, nowMs) {
   return `<p class="sk-flag">${powderBadge(day)} ${esc(dayName(day.date, nowMs, cfg))}: prašan do rána ${pct(ps.probability)}${esc(amount)}</p>`;
 }
 
-/** The "3 dni | 5 dní" switch: labels of the two radio buttons at the top of the page. */
-function daysSwitch(near, all) {
-  return `<span class="sk-switch"><label for="sk-d3">${near}${NB}dni</label><label for="sk-d5">${all}${NB}dní</label></span>`;
-}
-
 /** "7 z 23", with what is being prepared and what the feed does not know. */
 function countText(t) {
   const notes = [t.preparing ? `${t.preparing} sa pripravuje` : "", t.unknown ? `${t.unknown} bez údaja` : ""].filter(Boolean);
@@ -920,7 +1233,7 @@ function countText(t) {
 }
 
 /**
- * "Stredisko hlási" (step 11c): how many lifts and pistes run and the snow depth of the resort's own
+ * The resort's report (step 11c; headed "Stredisko hlási" until step 14b): how many lifts and pistes run and the snow depth of the resort's own
  * snow report - the resort's word, not the model's, each with its source and the time the resort last
  * changed it (which may be long ago for a resort that has not opened yet; the time says so). A part
  * that never arrived is "bez hlásenia", never a zero. Nothing when both sources are switched off.
@@ -952,7 +1265,8 @@ function reportBlock(resort, ops, cfg) {
   if (!rows) return "";
   // No source line under the table since step 12a (the owner's wish): the sources are named with
   // links in the page footer and in the explanation, the resort's map is among the resort's links.
-  return `<h3>Stredisko hlási</h3><table class="sk-lv sk-rep"><caption>${esc(resort.name)}: čo hlási stredisko</caption><tbody>${rows}</tbody></table>`;
+  // No heading since step 14b (the owner's wish): the table follows the resort's name; its caption names it for a screen reader.
+  return `<table class="sk-lv sk-rep"><caption>${esc(resort.name)}: čo hlási stredisko</caption><tbody>${rows}</tbody></table>`;
 }
 
 /**
@@ -982,34 +1296,62 @@ function webcamBlock(resort, cfg) {
   );
 }
 
+/** The labels of the switch of "Predpoveď" (step 14b): one per view, each pointing at the page's radio button. */
+function viewSwitch() {
+  return `<span class="sk-switch">${VIEWS.map((n) => `<label for="sk-w${n}">${n}${NB}${n > 4 ? "dní" : "dni"}</label>`).join("")}</span>`;
+}
+
 /**
- * Everything about one resort: the powder headline, what the resort reports, "now" with the avalanche
- * level, the lift-hours charts, its webcams (when switched on), the days ahead, the hourly chart and
- * the links. `days` is the first lift day from the first horizon (ICON-D2) followed by the later days
- * of the second (IFS) - the best model for each day, never two in one row; `nowDates` are the days it
- * takes from the first.
+ * "Dnes" (step 14b; "Počas prevádzky" until then): the chart of the lift day alone, no switch - today
+ * until the resort's lifts close, then tomorrow, and the heading says which ("Dnes" / "Zajtra", with
+ * the date). `days` are the resort's days for the powder chance in the head (the first lift day from
+ * the first horizon, the rest from the second, as the season log keeps them).
  */
-function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, ops, nowMs, near, nowDates) {
+function todaySection(resort, nowEntry, shortEntry, days, H, cfg, nowMs, widthPx) {
+  const models = { now: H.now.label, short: H.short.label };
+  const byDate = Object.fromEntries(days.map((d) => [d.date, d]));
+  const shown = chartDays(resort, nowEntry, shortEntry, H.now.dates[0], cfg, nowMs, 1, models);
+  const date = shown.length ? shown[0].date : liftDayAt(nowMs, resort, cfg);
+  const today = localDateOf(nowMs, cfg.timezone);
+  const d = utcDate(date);
+  const word = date === today ? "Dnes" : date === addDays(today, 1) ? "Zajtra" : new Intl.DateTimeFormat("sk-SK", { weekday: "long", timeZone: "UTC" }).format(d);
+  return (
+    `<h3><span>${esc(word[0].toUpperCase() + word.slice(1))} <small>${d.getUTCDate()}.${NB}${d.getUTCMonth() + 1}.</small></span></h3>` +
+    `<div class="sk-wx sk-today">${weatherChart(resort, shown, 1, cfg, nowMs, widthPx, models, byDate)}</div>`
+  );
+}
+
+/**
+ * "Predpoveď" (step 14b): the days after the day of "Dnes" in two views, 3 and 5 days, one shown at a
+ * time by the switch in the heading (radio buttons, so without JavaScript too).
+ */
+function forecastSection(resort, nowEntry, shortEntry, H, cfg, nowMs, widthPx) {
+  const models = { now: H.now.label, short: H.short.label };
+  const views = VIEWS.map((n) => `<div class="sk-view sk-view${n}">${weatherChart(resort, chartDays(resort, nowEntry, shortEntry, H.now.dates[0], cfg, nowMs, n, models), n, cfg, nowMs, widthPx, models, {})}</div>`).join("");
+  return `<h3><span>Predpoveď</span>${viewSwitch()}</h3><div class="sk-wx">${views}</div>`;
+}
+
+/**
+ * Everything about one resort, in one column (step 14; order of step 14b): the name, the season and
+ * powder notes, then what the resort reports (its table, no heading) beside "Počasie teraz" (one under
+ * the other on a phone; the resort's own report first - the only part that is not a forecast, step
+ * 12a), then "Dnes" and "Predpoveď" across the page's width, the webcams when they are on, and last the
+ * resort's links as a row of buttons. `days` is the first lift day from the first horizon (ICON-D2)
+ * followed by the later days of the second (IFS) - for the powder chance.
+ */
+function resortBlock(resort, nowEntry, shortEntry, days, H, cfg, ava, ops, nowMs, widthPx) {
   const season = seasonNote(resort, H.now.dates[0]);
+  const report = reportBlock(resort, ops, cfg);
   return (
     `<section class="sk-resort" id="sk-r-${esc(resort.id)}">` +
     `<h2>${esc(resort.name)}</h2>` +
     (season ? `<p class="sk-season">${esc(season)}</p>` : "") +
     powderFlag(days, cfg, nowMs) +
-    // Two halves: the present (what the resort reports, model "now", the lift-hours charts, the webcams) and
-    // the days ahead. One under the other on a phone, side by side on a wide screen. The resort's own
-    // report comes first (the owner's wish, step 12a): it is the only part that is not a forecast.
-    `<div class="sk-cols"><div class="sk-col">` +
-    reportBlock(resort, ops, cfg) +
-    nowFacts(resort, nowEntry, cfg, ava, H.now.dates[0], nowMs) +
-    liftCharts(resort, nowEntry, H.now.dates[0], cfg, nowMs, { now: H.now.label, short: H.short.label, nowDates }) +
+    `<div class="sk-pair${report ? "" : " sk-solo"}">${report ? `<div>${report}</div>` : ""}<div>${nowFacts(resort, nowEntry, cfg, ava, H.now.dates[0], nowMs)}</div></div>` +
+    todaySection(resort, nowEntry, shortEntry, days, H, cfg, nowMs, widthPx) +
+    forecastSection(resort, nowEntry, shortEntry, H, cfg, nowMs, widthPx) +
     webcamBlock(resort, cfg) +
-    `</div><div class="sk-col">` +
-    `<h3>Predpoveď ${days.length > near ? daysSwitch(near, days.length) : ""}</h3>` +
-    daysTable(resort, days, cfg, nowMs, near) +
-    hourlyChart(resort, shortEntry.hourly, H.short.dates, cfg) +
     links(resort, ava, cfg) +
-    `</div></div>` +
     `</section>`
   );
 }
@@ -1037,29 +1379,29 @@ function method(cfg, runs) {
     : "";
   return (
     `<details class="sk-method"><summary>Ako čítať tabuľky?</summary>` +
-    `<p><b>Dole</b> je najnižšia stanica lanovky, <b>hore</b> najvyššia; tabuľka „Predpoveď“ má medzi nimi ešte <b>stred</b> (medzistanica alebo stred hlavného vleku). Všetko je <b>predpoveď modelu, nie meranie</b> – aj „Počasie“ pre túto hodinu: pri strediskách nie je verejná meteorologická stanica so živými dátami.</p>` +
-    `<p><b>Počasie teraz</b> je hodina modelu najbližšia k času čítania: teplota hore a dole, vietor a nárazy hore, obloha so zrážkami pre hornú stanicu (sneženie v centimetroch nového snehu za hodinu, dážď v milimetroch; keď hore sneží a dole prší, je to pripísané), viditeľnosť hore a lavínový stupeň. Teplota dole je zvýraznená, keď je <b>nad nulou</b>: vtedy dole hrozí dážď a mokrý, ťažký sneh na zjazde do doliny. Lavínový stupeň je jeden; hore a dole zvlášť je len vtedy, keď správa dáva ich výškam rôzny. Pod ním je tendencia na ďalší deň a oblasť, pre ktorú správa platí.</p>` +
-    `<p><b>Počas prevádzky</b> sú grafy po hodinách len na čas, keď idú lanovky${liftHoursText(cfg)}: teplota hore a dole s hladinou 0${NB}°C; vietor hore – plná čiara je priemerný vietor vo výške stanice, svetlomodrá plocha nad ňou siaha po nárazy (obe sú pomenované na pravom konci); a to, čo hore padá: nový sneh v centimetroch za hodinu, dážď v milimetroch – čo z toho, určuje teplota hornej stanice. Prerušované čiary vo vetre sú hranice ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h z pravidiel hodnotenia dňa tejto stránky (nie predpis strediska): nad ${r.gustFairKmh}${NB}km/h je ${GUST_WORD.fair}, nad ${r.gustBadKmh}${NB}km/h ${GUST_WORD.bad}. Časť nárazov nad ${r.gustFairKmh}${NB}km/h je preto jantárová, nad ${r.gustBadKmh}${NB}km/h oranžová. Graf zrážok je tam len vtedy, keď niečo padá; inak je pod grafmi jedna veta.${w.visibility ? " Pod grafmi je pásik viditeľnosti hore po hodinách podľa toho istého pravidla ako dlaždica „Viditeľnosť hore“ (nižšie); prázdne políčko je hodina bez údaja a ukázaním na úsek sa vypíše jeho stav." : ""} Zvislá čiara je „teraz“. Po skončení prevádzky grafy prejdú na nasledujúci deň a nadpis povie, ktorý deň ukazujú. Grafy aj nočný sneh sú z modelu ICON-D2; zajtrajšok je v „Predpovedi“ z modelu IFS, preto sa po záverečnej čísla v grafoch a v Predpovedi môžu líšiť (pod grafmi je to vtedy napísané). Ukázaním myšou na hodinu sa vypíšu jej hodnoty.</p>` +
-    `<p><b>Farby v grafoch:</b> modrá je vždy hore, slivková dole; nový sneh je svetlejší modrý stĺpec, dážď zelenomodrý. Jantárová a oranžová len varujú: nárazy nad hranicou, zhoršená a zlá viditeľnosť a dlaždica „Dole“, keď je dole nad nulou.</p>` +
-    `<p><b>Nočný sneh</b> je to, čo by sa orezaním na čas prevádzky stratilo: nový sneh pri hornej stanici od záverečnej predošlého dňa po otvorenie zobrazeného dňa, podľa modelu. Menej ako pol centimetra je „poprašok“. Kým noc ešte neprešla, je to predpoveď a je to pri čísle napísané.</p>` +
+    `<p><b>Dole</b> je najnižšia stanica lanovky, <b>hore</b> najvyššia. Všetko je <b>predpoveď modelu, nie meranie</b> – aj „Počasie teraz“ pre túto hodinu: pri strediskách nie je verejná meteorologická stanica so živými dátami.</p>` +
+    `<p><b>Počasie teraz</b> je hodina modelu najbližšia k času čítania: teplota hore a dole, vietor a nárazy hore, obloha so zrážkami pre hornú stanicu (sneženie v centimetroch nového snehu za hodinu, dážď v milimetroch; keď hore sneží a dole prší, je to pripísané), viditeľnosť hore a lavínový stupeň. Dlaždica má jantárové pozadie, keď je hodnota za hranicou: teplota hore alebo dole <b>nad nulou</b> (dážď, mokrý a ťažký sneh), nárazy nad ${r.gustFairKmh}${NB}km/h, dážď hore a zlá viditeľnosť – vždy aj so slovom, prečo. Lavínový stupeň je jeden; hore a dole zvlášť je len vtedy, keď správa dáva ich výškam rôzny. Pod ním je tendencia na ďalší deň a oblasť, pre ktorú správa platí.</p>` +
+    `<p><b>Dnes</b> je graf dnešného dňa len na čas, keď idú lanovky${liftHoursText(cfg)}; po záverečnej ukazuje zajtrajšok a nadpis sa zmení na <b>Zajtra</b>. Riadky: teplota hore a dole s hladinou 0${NB}°C; vietor hore – plná čiara je priemerný vietor vo výške stanice, svetlomodrá plocha nad ňou siaha po nárazy; to, čo hore padá – nový sneh v centimetroch za hodinu a dážď v milimetroch (čo z toho, určuje teplota hornej stanice; tieto dva riadky sú nižšie a sú tam len vtedy, keď niečo padá, inak je pod grafom jedna veta)${w.visibility ? "; a pásik viditeľnosti hore po hodinách podľa toho istého pravidla ako dlaždica „Viditeľnosť hore“ (nižšie) – prázdne políčko je hodina bez údaja, ukázaním na úsek sa vypíše jeho stav" : ""}. Prerušované čiary vo vetre sú hranice ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h z pravidiel hodnotenia dňa tejto stránky (nie predpis strediska): nad ${r.gustFairKmh}${NB}km/h je ${GUST_WORD.fair}, nad ${r.gustBadKmh}${NB}km/h ${GUST_WORD.bad}; čísla sú na osi, význam nad riadkom. Časť nárazov nad ${r.gustFairKmh}${NB}km/h je preto jantárová, nad ${r.gustBadKmh}${NB}km/h oranžová. Nad grafom je súhrn dňa: obloha jedným slovom, teplota hore od najnižšej po najvyššiu, nový sneh spolu počas prevádzky, najsilnejší náraz, hodiny slnka – a dážď hore a šanca na prašan do rána, keď nejaké sú; hodnota za hranicou je podfarbená ako v dlaždiciach. Zvislá čiara je „teraz“, čiary sú pomenované na pravom konci. Ukázaním myšou na hodinu sa vypíšu jej hodnoty.</p>` +
+    `<p><b>Predpoveď</b> sú dni po dni v grafe „Dnes“ – cez deň od zajtrajška, po záverečnej od pozajtrajška – s prepínačom <b>3 dni / 5 dní</b> (otvára sa na 3 dňoch). Riadky sú tie isté ako pri „Dnes“. Každý deň má svoj panel len na čas prevádzky (noci sa nekreslia) a všetky dni v riadku majú spoločnú stupnicu, takže sa dajú porovnať pohľadom. Ako na meteograme je pod každým riadkom časová os: hodiny a pod nimi deň a dátum.</p>` +
+    `<p><b>Hodinové dni a súhrny:</b> po hodinách sú len dni, ktoré celé pokrýva jemný model ICON-D2 (2,2${NB}km). Ten siaha asi 48 hodín dopredu, preto je to v predpovedi obyčajne len zajtrajšok (po záverečnej podľa behu modelu pozajtrajšok); kde presne končí, sa číta z dát. Ďalšie dni sú z hrubšieho modelu ECMWF IFS (9${NB}km) a sú len <b>denným súhrnom</b> – užší, tlmený stĺpec s nápisom „výhľad“ na osi, lebo je to menej presný výhľad: teplota ako zvislý pásik od najnižšej po najvyššiu hodnotu počas prevádzky, zvlášť hore (modrý) a dole (slivkový), s číslami; vietor ako stĺpec najsilnejšieho priemerného vetra so svetlejším nadstavcom po najsilnejší náraz, nad ${r.gustFairKmh} a ${r.gustBadKmh}${NB}km/h zafarbený rovnako ako pri hodinách; nový sneh a dážď ako jeden stĺpec – jeho výška je priemer za hodinu prevádzky (aby sedel s hodinovou stupnicou riadku), číslo nad ním je súčet za deň. Viditeľnosť pri súhrne nie je. Pod grafom je napísané, ktoré dni sú z ktorého modelu.</p>` +
+    `<p><b>Farby v grafoch:</b> modrá je vždy hore, slivková dole; nový sneh je svetlejší modrý stĺpec, dážď zelenomodrý. Jantárová a oranžová len varujú: nárazy nad hranicou, zhoršená a zlá viditeľnosť, a podfarbené hodnoty v dlaždiciach a v súhrne nad grafom „Dnes“.</p>` +
+    `<p><b>Nočný sneh</b> je to, čo by sa orezaním na čas prevádzky stratilo: nový sneh pri hornej stanici od záverečnej predošlého dňa po otvorenie ďalšieho, podľa modelu toho ďalšieho dňa. Je to značka „v noci +X${NB}cm“ (kde je málo miesta, len „noc +X${NB}cm“ alebo „+X${NB}cm“) nad riadkom snehu: v predpovedi medzi dvoma dňami a na začiatku prvého dňa (dnešná noc), pri „Dnes“ na začiatku dňa, kým noc ešte neprešla. Keď v noci nesneží, značka tam nie je.</p>` +
     (w.visibility
       ? `<p><b>Viditeľnosť hore</b> je odhad z modelov, nie meranie. <b>Zlá</b>, keď je horná stanica v oblaku (model ICON-D2, oblačnosť vo výške stanice aspoň ${w.inCloudPct}${NB}%), keď hore sneží aspoň ${num(w.visibility.heavySnowCmH, 1)}${NB}cm za hodinu alebo keď európsky model IFS dáva v okolí dohľadnosť pod ${num(w.visibility.poorM / 1000)}${NB}km („v okolí hmla“); <b>zhoršená</b> pri slabšom sneženiu alebo pri dohľadnosti do ${num(w.visibility.reducedM / 1000)}${NB}km („v okolí opar“); inak <b>dobrá</b>. IFS počíta jednu hodnotu pre štvorec 9 × 9${NB}km bez ohľadu na výšku stanice, preto má oblak vo výške stanice prednosť. ${num(w.visibility.poorM / 1000)} a ${num(w.visibility.reducedM / 1000)}${NB}km sú meteorologické hranice hmly a dymna. O kontraste nehovorí: pri zamračenej oblohe môže byť svetlo ploché aj pri dobrej viditeľnosti. Proti meraniam sme to neoverili.</p>`
       : "") +
     `<p><b>Čo sa medzi výškami líši:</b> teplota a s ňou to, či padá dážď alebo sneh (do ${num(r.snowMaxTempC)}${NB}°C sneh, nad ňou dážď), vietor a oblak vo výške stanice. Zrážky, nárazy vetra a slnko počíta model pre celé stredisko naraz.</p>` +
-    `<p><b>Obloha:</b> „sneží“ alebo „prší“, keď za hodinu spadne aspoň ${num(w.precipMinMm, 1)}${NB}mm; „hmla“, keď model dáva vo výške stanice oblak (oblačnosť aspoň ${w.inCloudPct}${NB}%) – stanica je v ňom a viditeľnosť je zlá; inak jasno, polojasno, oblačno alebo zamračené podľa oblačnosti nad strediskom. Deň v „Predpovedi“ sa pomenuje po zrážkach, keď počas prevádzky lanoviek (${cfg.liftOpenHour}:00–${cfg.liftCloseHour}:00) trvajú aspoň ${w.wetHours} hodiny, po hmle od ${w.fogHours} hodín.</p>` +
+    `<p><b>Obloha:</b> „sneží“ alebo „prší“, keď za hodinu spadne aspoň ${num(w.precipMinMm, 1)}${NB}mm; „hmla“, keď model dáva vo výške stanice oblak (oblačnosť aspoň ${w.inCloudPct}${NB}%) – stanica je v ňom a viditeľnosť je zlá; inak jasno, polojasno, oblačno alebo zamračené podľa oblačnosti nad strediskom. Deň nad grafom „Dnes“ sa pomenuje po zrážkach, keď počas prevádzky lanoviek trvajú aspoň ${w.wetHours} hodiny, po hmle od ${w.fogHours} hodín.</p>` +
     `<p><b>Vietor</b> je rýchlosť vetra vo voľnom ovzduší vo výške stanice (z tlakových hladín modelu), pri dni najsilnejší počas prevádzky. Na hrebeni to sedí lepšie než v lese či v závetrí. <b>Nárazy</b> počíta model 10${NB}m nad svojím terénom pre celé stredisko, nie pre hrebeň – preto môže priemerný vietor vo výške stanice vyjsť aj vyšší než nárazy; na vrchole rátajte s tým vyšším z oboch. Vietor a hmlu vo výške sme proti meraniam zatiaľ neoverili.</p>` +
-    `<p><b>Nový sneh</b> pri dni je sneh od ${p.windowHour}:00 predošlého dňa do ${p.windowHour}:00, teda to, čo ráno leží čerstvé; „cez deň“ je sneh alebo dážď počas prevádzky. Je to úhrn podľa modelu (zo zrážok, 10${NB}mm vody = ${num(r.snowCmPerMm * 10)}${NB}cm snehu).</p>` +
-    `<p><b>Pokrývka</b> v predpovedi je výška prírodného snehu podľa modelu, nie sneh na zjazdovke – tú stredisko zasnežuje a upravuje, preto býva „Sneh podľa strediska“ oveľa vyšší.</p>` +
+    `<p><b>Nový sneh</b> nad grafom „Dnes“ je súčet počas prevádzky lanoviek, nočný sneh je zvlášť (vyššie); spolu dávajú sneh od záverečnej do záverečnej. Je to úhrn podľa modelu (zo zrážok, 10${NB}mm vody = ${num(r.snowCmPerMm * 10)}${NB}cm snehu). Model nevie, koľko snehu leží na zjazdovke – tú stredisko zasnežuje a upravuje; na to je „Sneh podľa strediska“.</p>` +
     `<p><b>Prašan</b> je aspoň ${p.thresholdCm}${NB}cm nového snehu pri hornej stanici do ${p.windowHour}:00. Percento vychádza z predpovedaného úhrnu a z toho, ako sa predpovede s rovnakým predstihom trafili v minulých zimách na staniciach, kde sa nový sneh meria. <b>POWDER ALERT</b> svieti od ${Math.round(p.alert.minProb * 100)}${NB}% na prvé ${alertDays} dni, <b>POWDER POZOR</b> a <b>POWDER VÝHĽAD</b> ďalej. „Okolo“ je stredná hodnota, „až“ hodnota, pod ktorou ostane deväť z desiatich prípadov; suchý, vlhší alebo mokrý sneh je podľa teploty počas sneženia (do ${num(st.dryC)}${NB}°C, do ${num(st.wetC)}${NB}°C, teplejšie).</p>` +
     avalanche +
-    `<p><b>Modely:</b> „Počasie“ a prvý deň predpovede sú z nemeckého modelu ICON-D2 s mriežkou 2,2${NB}km, ďalšie dni z európskeho ECMWF IFS s mriežkou 9${NB}km. Čím ďalej, tým je predpoveď menej istá; štvrtý a piaty deň berte ako výhľad. Táto stránka je z behov: ${runs}.</p>` +
+    `<p><b>Modely:</b> „Počasie teraz“, „Dnes“ a hodinové dni predpovede sú z nemeckého modelu ICON-D2 s mriežkou 2,2${NB}km, súhrny ďalších dní z európskeho ECMWF IFS s mriežkou 9${NB}km. Čím ďalej, tým je predpoveď menej istá; súhrny berte ako výhľad. Táto stránka je z behov: ${runs}.</p>` +
     (cfg.operations && (cfg.operations.lifts.enabled || cfg.operations.snow.enabled)
-      ? `<p><b>Stredisko hlási</b> nie je predpoveď, ale to, čo stredisko samo zverejnilo: počet lanoviek a vlekov v prevádzke a otvorených zjazdoviek z jeho interaktívnej mapy (<a href="${esc(cfg.operations.lifts.home)}" target="_blank" rel="noopener">${esc(cfg.operations.lifts.name)}</a>; ráta sa všetko, čo mapa uvádza, aj detské pásy a lyžiarske trasy) a výšku snehu zo snehovej správy (<a href="${esc(cfg.operations.snow.url)}" target="_blank" rel="noopener">${esc(cfg.operations.snow.name)}</a>). Stredisko, ktoré ešte neotvorilo, môže mať hlásenie staré aj niekoľko týždňov. Na ďalšie dni sa prevádzka predpovedať nedá.</p>`
+      ? `<p><b>Tabuľka pod menom strediska</b> nie je predpoveď, ale to, čo stredisko samo zverejnilo: počet lanoviek a vlekov v prevádzke a otvorených zjazdoviek z jeho interaktívnej mapy (<a href="${esc(cfg.operations.lifts.home)}" target="_blank" rel="noopener">${esc(cfg.operations.lifts.name)}</a>; ráta sa všetko, čo mapa uvádza, aj detské pásy a lyžiarske trasy) a výšku snehu zo snehovej správy (<a href="${esc(cfg.operations.snow.url)}" target="_blank" rel="noopener">${esc(cfg.operations.snow.name)}</a>). Stredisko, ktoré ešte neotvorilo, môže mať hlásenie staré aj niekoľko týždňov. Na ďalšie dni sa prevádzka predpovedať nedá.</p>`
       : "") +
     (cfg.webcams && cfg.webcams.enabled
       ? `<p><b>Webkamery</b> ukazujú posledný obrázok kamery (mení sa každých 5 až 10 minút, čas je v obrázku vľavo hore); načíta sa pri otvorení a pri obnove stránky. Obrázky patria ${esc(cfg.webcams.provider.name)} a strediskám; kliknutím sa otvorí kamera s väčším obrázkom a históriou. Kde prevádzkovateľ vloženie nepovoľuje, je len odkaz.</p>`
       : "") +
-    `<p><b>Hodinový priebeh</b> na päť dní (rozbaľovací, pod predpoveďou) je z modelu pre ďalšie dni. Noc je v ňom na osi zúžená, aby čas prevádzky – podfarbený pás – dostal väčšinu šírky; zvislé čiary sú polnoci. Farby a hranice vetra sú tie isté ako v grafoch počas prevádzky; vietor je v ňom len v nárazoch.</p>` +
     `<p><b>Čo predpoveď nevie:</b> či je stredisko otvorené, koľko snehu je na zjazdovke a či je upravená alebo technicky zasnežená. Na to slúžia hlásenie strediska, snehová správa a webkamera. Chýbajúce údaje sa nikdy nepočítajú ako nula – políčko ostane prázdne.</p>` +
     `</details>`
   );
@@ -1068,9 +1410,10 @@ function method(cfg, runs) {
 /**
  * Everything below the header, from one snapshot. `nowMs` picks the hour of "now", names today and
  * tomorrow and decides the staleness note - the numbers themselves come from the snapshot, so a
- * refreshed page and a generated one cannot differ. `view.days` is how many days of the forecast are
- * open (the nearer ones unless it says all of them), `view.resort` the id of the resort whose tab is
- * open (the first one unless it names another).
+ * refreshed page and a generated one cannot differ. `view.chart` is the chart's open view (1, 3 or 5
+ * days; 3 unless it says another), `view.resort` the id of the resort whose tab is open (the first one
+ * unless it names another), `view.width` the CSS pixels the page gives the chart (step 14; a phone's
+ * when it is not known).
  */
 function renderSki(snapshot, nowMs, view = {}) {
   const cfg = snapshot.config;
@@ -1080,18 +1423,16 @@ function renderSki(snapshot, nowMs, view = {}) {
   const stale = firstSkiDate(nowMs, cfg) > snapshot.firstDate;
   // A bulletin past its validity says nothing about the lift day: it is drawn as no bulletin (step 10b).
   const ava = avalancheCurrent(snapshot.avalanche, snapshot.firstDate, nowMs) ? snapshot.avalanche : null;
-  const all = H.short.dates.length;
-  const near = Math.min(NEAR_DAYS, all);
-  const wide = view.days !== undefined && view.days >= all;
+  const chart = VIEWS.includes(view.chart) ? view.chart : DEFAULT_VIEW;
+  const widthPx = typeof view.width === "number" && view.width > 0 ? view.width : DEFAULT_WIDTH_PX;
   const active = cfg.resorts.some((r) => r.id === view.resort) ? view.resort : cfg.resorts[0].id;
 
   return (
     (stale ? `<p class="sk-warn">Tieto dáta sú staršie a začínajú dňom, ktorý už je za nami. Obnovte predpoveď.</p>` : "") +
     ICON_DEFS +
-    // The switch between the nearer days and all of them: two radio buttons every resort's labels
-    // point at, so it works without JavaScript and one choice holds for the whole page.
-    `<input class="sk-daysw" type="radio" name="sk-days" id="sk-d3" aria-label="Predpoveď na ${near} dni"${wide ? "" : " checked"}>` +
-    `<input class="sk-daysw" type="radio" name="sk-days" id="sk-d5" aria-label="Predpoveď na ${all} dní"${wide ? " checked" : ""}>` +
+    // The switch of "Predpoveď" (step 14; 3 and 5 days since step 14b): radio buttons every resort's
+    // labels point at, so it works without JavaScript and one choice holds for the whole page.
+    VIEWS.map((n) => `<input class="sk-viewsw" type="radio" name="sk-view" id="sk-w${n}" value="${n}" aria-label="Predpoveď: ${n} ${n > 4 ? "dní" : "dni"}"${n === chart ? " checked" : ""}>`).join("") +
     // The resorts are tabs (step 12a): one radio button per resort, its label the tab. Only the
     // resort of the checked one is shown - the page's stylesheet has a rule per resort (tabStyles in
     // ski-page.ts) - so, like the days switch, it works without JavaScript.
@@ -1105,13 +1446,13 @@ function renderSki(snapshot, nowMs, view = {}) {
         // The first day from the first horizon when both start on the same day, the rest from the second.
         const first = nowEntry.days[0] && shortEntry.days[0] && nowEntry.days[0].date === shortEntry.days[0].date ? [nowEntry.days[0]] : [];
         const days = [...first, ...shortEntry.days.slice(first.length)];
-        return resortBlock(r, nowEntry, shortEntry, days, H, cfg, ava, snapshot.operations || null, nowMs, near, first.map((d) => d.date));
+        return resortBlock(r, nowEntry, shortEntry, days, H, cfg, ava, snapshot.operations || null, nowMs, widthPx);
       })
       .join("") +
     `</div>` +
     // Which runs the numbers come from sits with the explanation of the models, not above the tabs
     // (step 12a, the owner's wish); that they are a forecast, not a measurement, is said there too.
-    method(cfg, `Počasie a prvý deň: ${esc(source(H.now))} · ďalšie dni: ${esc(source(H.short))}${avalancheSource(ava, nowMs, cfg)}`)
+    method(cfg, `Počasie teraz a hodinové dni: ${esc(source(H.now))} · súhrny ďalších dní: ${esc(source(H.short))}${avalancheSource(ava, nowMs, cfg)}`)
   );
 }
 
@@ -1123,8 +1464,9 @@ function renderMetaText(snapshot, nowMs) {
 // Browser only
 // ---------------------------------------------------------------------------
 
-/** `paintedDay` is the local day of the last drawing, `failedAtMs` the last failed refresh. */
-const state = { snapshot: null, pending: false, seq: 0, error: null, paintedDay: null, failedAtMs: 0, allDays: false, resort: null };
+/** `paintedDay` is the local day of the last drawing, `failedAtMs` the last failed refresh, `chart` the
+ * open view of the chart, `width` the room the page gives it (CSS pixels; measured after each drawing). */
+const state = { snapshot: null, pending: false, seq: 0, error: null, paintedDay: null, failedAtMs: 0, chart: DEFAULT_VIEW, resort: null, width: null };
 
 /** Where the browser keeps the resort whose tab was open last, so the next visit starts there. */
 const TAB_KEY = "sk-resort";
@@ -1157,13 +1499,23 @@ function paint() {
   const nowMs = Date.now();
   state.paintedDay = localDateOf(nowMs, state.snapshot.config.timezone);
   document.getElementById("sk-meta").textContent = renderMetaText(state.snapshot, nowMs);
-  // Keep open hourly charts open across a re-render, and the reader's choice of 3 or 5 days and of resort.
+  // Keep the open explanation open across a re-render, and the reader's choice of view and of resort.
   const open = new Set([...document.querySelectorAll("#sk-main details[open] > summary")].map((s) => s.textContent));
-  const all = document.getElementById("sk-d5");
-  if (all && typeof all.checked === "boolean") state.allDays = all.checked;
+  const view = [...document.querySelectorAll('#sk-main input[name="sk-view"]')].find((t) => t.checked);
+  if (view) state.chart = Number(view.value);
   const tab = [...document.querySelectorAll('#sk-main input[name="sk-tab"]')].find((t) => t.checked);
   if (tab) state.resort = tab.value;
-  document.getElementById("sk-main").innerHTML = renderSki(state.snapshot, nowMs, { days: state.allDays ? Infinity : undefined, resort: state.resort });
+  const main = document.getElementById("sk-main");
+  const draw = () => {
+    main.innerHTML = renderSki(state.snapshot, nowMs, { chart: state.chart, resort: state.resort, width: state.width ?? undefined });
+  };
+  draw();
+  // The chart is drawn for the room it has (step 14): measured in the open resort, drawn again when it differs.
+  const room = chartRoom();
+  if (room && room !== state.width) {
+    state.width = room;
+    draw();
+  }
   for (const s of document.querySelectorAll("#sk-main details > summary")) if (open.has(s.textContent)) s.parentElement.open = true;
   const status = document.getElementById("sk-status");
   status.hidden = !state.error;
@@ -1256,6 +1608,12 @@ async function refresh() {
   }
 }
 
+/** The CSS pixels the open resort gives its chart, or null before there is one on screen. */
+function chartRoom() {
+  const box = [...document.querySelectorAll("#sk-main .sk-wx")].find((b) => b.clientWidth > 0);
+  return box ? Math.floor(box.clientWidth) : null;
+}
+
 function refreshIfStale() {
   if (document.visibilityState !== "visible" || state.pending) return;
   const nowMs = Date.now();
@@ -1293,6 +1651,22 @@ function boot() {
   }
   document.getElementById("sk-refresh").addEventListener("click", () => refresh());
   document.addEventListener("visibilitychange", tick);
+  // A wider or narrower window (a phone turned, a resized window) draws the chart for its new room.
+  let resizing = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizing);
+    resizing = setTimeout(() => {
+      const room = chartRoom();
+      if (room && room !== state.width) paint();
+    }, 150);
+  });
+  // A tab opened for the first time may give the chart other room than the one measured before.
+  document.getElementById("sk-main").addEventListener("change", (e) => {
+    if (e.target && e.target.name === "sk-tab") {
+      const room = chartRoom();
+      if (room && room !== state.width) paint();
+    }
+  });
   setInterval(tick, 60_000);
   paint();
   refreshIfStale();

@@ -2,7 +2,7 @@
 
 **Stránka: https://sb8691.github.io/ztlzdrf/** – oplatí sa lyžovať, kedy a kde? Štyri strediská
 v Nockbergoch (Korutánsko): **Bad Kleinkirchheim / St. Oswald, Falkert, Turracher Höhe a Hochrindl**.
-Statická stránka na GitHub Pages: počasie dole, v strede a hore z Open-Meteo, šanca na prašan
+Statická stránka na GitHub Pages: počasie dole a hore z Open-Meteo, šanca na prašan
 kalibrovaná na meraniach staníc z minulých zím, lavínový stupeň zo správy LWD Kärnten, otvorené lanovky
 a zjazdovky a snehová správa; webkamery sú od kroku 12c len ako odkaz.
 
@@ -12,51 +12,54 @@ Definície, dáta, overenie a všetky čísla sú v [METODIKA.md](METODIKA.md).
 ## Čo stránka ukazuje
 
 Strediská sú záložky: tlačidlá hore prepínajú medzi nimi a vidno vždy len jedno stredisko (krok 12a,
-9. 12. 2026). Jeho blok (od krokov 11b až 11d) má tieto časti:
+9. 12. 2026). Jeho blok je od kroku 14 jeden stĺpec s týmito časťami, v poradí podľa kroku 14b:
 
 | Časť | Model (cez [Open-Meteo](https://open-meteo.com/)) | Čo ukazuje |
 |---|---|---|
-| Stredisko hlási | intermaps, Kärnten Werbung (nie model) | lanovky a vleky v prevádzke a otvorené zjazdovky (počet z počtu), výška snehu hore a dole zo snehovej správy, posledné sneženie. Zdroje sú menované s odkazom v pätičke a vo vysvetlivkách, mapa strediska (intermaps) je medzi odkazmi strediska; riadok „Zdroj: … naposledy zmenené“ pod tabuľkou majiteľ v kroku 12a vyhodil |
-| Počasie – teraz (do kroku 12a „Teraz“) | DWD ICON-D2 2,2 km; viditeľnosť aj ECMWF IFS 9 km | od kroku 12b riadok hodnôt pre aktuálnu hodinu namiesto tabuľky: teplota hore a dole (dole zvýraznená, keď je nad 0 °C), vietor a nárazy hore, obloha so zrážkami ako jedna hodnota, lavínový stupeň 1–5 ako jeden odznak (hore a dole zvlášť, len keď sa líšia) a pod ním v tej istej dlaždici tendencia na ďalší deň a oblasť (od kroku 12c; samostatná veta pod riadkom zanikla). Sneženie je v cm nového snehu za hodinu, dážď v mm. Od kroku 13 dlaždica **Viditeľnosť hore** medzi oblohou a lavínami: dobrá / zhoršená / zlá s dôvodom (hore v oblaku, husté sneženie, sneženie, v okolí hmla, v okolí opar); zlá je zvýraznená. Bez stredu |
-| Počasie – počas prevádzky (krok 12b, 12c, 13b, 13c) | ICON-D2; viditeľnosť aj ECMWF IFS 9 km | malé grafy po hodinách na čas prevádzky lanoviek: teplota hore a dole s hladinou 0 °C, vietor hore – od kroku 13c plná čiara „priemer“ a nad ňou svetlomodrý pás po „nárazy“, nad hranicou 40 km/h („veterno“) jantárový, nad 60 km/h („lanovky môžu stáť“) oranžový – nový sneh hore v cm za hodinu a dážď v mm – každý ako vlastný graf a len keď padá, inak jedna veta „Zrážky hore počas prevádzky: žiadne“; zvislá čiara „teraz“ s popisom nad grafmi. Od kroku 13b pod nimi **pásik viditeľnosti hore** po hodinách podľa pravidla dlaždice: slovo v úseku (s dôvodom, keď sa zmestí), inak sú odtiene pomenované nad pásikom; hodina bez údaja je prázdna. Po záverečnej ukazujú zajtrajšok (nadpis to povie). Nad nimi **nočný sneh** hore od záverečnej po otvorenie, pod nimi model, z ktorého sú (a poznámka, keď je ten deň v Predpovedi z iného modelu). Farby: modrá hore, slivková dole, sneh svetlomodrý, dážď zelenomodrý; jantárová a oranžová len varujú |
+| Meno | – | meno strediska; pod ním **POWDER ALERT** a poznámka „mimo sezóny“, len keď sú |
+| Hlásenie strediska (do kroku 14 nadpis „Stredisko hlási“) | intermaps, Kärnten Werbung (nie model) | tabuľka hneď pod menom, od kroku 14b bez nadpisu: lanovky a vleky v prevádzke a otvorené zjazdovky (počet z počtu), výška snehu hore a dole zo snehovej správy, posledné sneženie. Zdroje sú menované s odkazom v pätičke a vo vysvetlivkách, mapa strediska (intermaps) je medzi odkazmi strediska; riadok „Zdroj: … naposledy zmenené“ pod tabuľkou majiteľ v kroku 12a vyhodil |
+| Počasie teraz (do kroku 12a „Teraz“) | DWD ICON-D2 2,2 km; viditeľnosť aj ECMWF IFS 9 km | od kroku 12b riadok hodnôt pre aktuálnu hodinu namiesto tabuľky: teplota hore a dole (dole zvýraznená, keď je nad 0 °C), vietor a nárazy hore, obloha so zrážkami ako jedna hodnota, lavínový stupeň 1–5 ako jeden odznak (hore a dole zvlášť, len keď sa líšia) a pod ním v tej istej dlaždici tendencia na ďalší deň a oblasť (od kroku 12c; samostatná veta pod riadkom zanikla). Sneženie je v cm nového snehu za hodinu, dážď v mm. Od kroku 13 dlaždica **Viditeľnosť hore** medzi oblohou a lavínami: dobrá / zhoršená / zlá s dôvodom (hore v oblaku, husté sneženie, sneženie, v okolí hmla, v okolí opar); zlá je zvýraznená. Od kroku 14 má dlaždica jantárové pozadie pri každej hodnote za hranicou: Hore alebo Dole nad 0 °C, nárazy nad 40 km/h (so slovom „veterno“ alebo „lanovky môžu stáť“), dážď hore a zlá viditeľnosť. Na širokej obrazovke stojí vedľa tabuľky hlásenia, na telefóne pod ňou. Bez stredu |
+| Dnes, po záverečnej Zajtra (do kroku 14b „Počas prevádzky“ s prepínačom) | DWD ICON-D2 po hodinách; viditeľnosť aj ECMWF IFS 9 km | od kroku 14b nadpis „Dnes“ s dátumom, po záverečnej (16:00) „Zajtra“; nie je to prepínač, len graf jedného dňa na čas prevádzky. Nad grafom riadok dňa: obloha slovom, teplota hore od–do, nový sneh počas prevádzky, najsilnejší náraz, hodiny slnka – a dážď a šanca na prašan, keď sú; hodnota za hranicou je podfarbená. Riadky grafu: teplota hore a dole s hladinou 0 °C; vietor hore – plná čiara „priemer“, nad ňou svetlomodrý pás po „nárazy“, nad 40 km/h („veterno“) jantárový, nad 60 km/h („lanovky môžu stáť“) oranžový, čísla hraníc na osi a ich význam v legende nad riadkom; nový sneh hore v cm za hodinu a dážď hore v mm (len keď niečo padá, inak jedna veta); pásik viditeľnosti hore po hodinách podľa pravidla dlaždice. Sneh noci pred týmto dňom, kým noc neskončila, je značka „v noci +X cm“ na ľavom okraji riadku snehu (do kroku 14b riadok „Nočný sneh“ nad grafom). Farby: modrá hore, slivková dole, sneh svetlomodrý, dážď zelenomodrý; jantárová a oranžová len varujú |
+| Predpoveď (krok 14b) | hodinové dni DWD ICON-D2, súhrny ďalších dní ECMWF IFS 9 km | prepínač **3 dni / 5 dní** (otvára sa na 3 dňoch): dni po dni z „Dnes“, dnešok nie (po záverečnej teda od pozajtrajška). Rovnaké riadky a farby ako „Dnes“; dni stoja vedľa seba, každý len na čas prevádzky (noc sa nekreslí), so spoločnou stupnicou v riadku. Hlavičky nad dňami nie sú: ako v meteograme ALADIN je pod každým riadkom časová os s hodinami a pod ňou deň a dátum. Dni, ktoré celé pokrýva ICON-D2, sú po hodinách (obyčajne len prvý deň predpovede); ďalšie sú užšie, tlmené **denné súhrny** z IFS s nápisom „výhľad“ na osi (teplota ako pásik od–do s číslami, vietor ako stĺpec po najsilnejší náraz v tých istých farbách, sneh a dážď ako stĺpec so súčtom, bez viditeľnosti); kde končí ICON-D2, sa číta z dát. Nočný sneh hore ako značka „v noci +X cm“ medzi dňami a na začiatku prvého dňa. Pod grafom veta, ktoré dni sú z ktorého modelu |
 | Webkamery (vypnuté od kroku 12c) | foto-webcam.eu (obrázok, nie model) | **na stránke nie sú** – rozhodnutie majiteľa 9. 12. 2026, ostáva odkaz „Webkamera“ pri každom stredisku; kód ostal a zapína sa `webcams.enabled` v `src/config.ts`. Zapnuté ukazujú aktuálny obrázok dvoch kamier – jednej vysoko, jednej nízko – s výškou kamery; kliknutím sa otvorí kamera. Hochrindl má len odkaz, jeho kamery sa vkladať nesmú |
-| Predpoveď na 3 alebo 5 dní | prvý deň ICON-D2, ďalšie ECMWF IFS 9 km | deň v riadku, dole / stred / hore v stĺpcoch: obloha, teplota od–do, vietor, **nový sneh** do rána, dážď alebo sneh cez deň (od 0,5 mm), pokrývka podľa modelu; pri dni nárazy, slnko a šanca na prašan s **POWDER ALERT** |
-| Hodinový priebeh | IFS | rozbaľovací graf na 5 dní (teplota hore a dole, sneh, nárazy); od kroku 12b je noc na osi zúžená, čas prevádzky má asi tri pätiny šírky dňa |
-| Odkazy | – | snehová správa, webkamera, lavínová správa a mapa lanoviek strediska (intermaps) |
+| Odkazy | – | od kroku 14b na konci bloku, tesne nad „Ako čítať tabuľky?“: rad tlačidiel snehová správa, webkamera, lavínová správa a mapa lanoviek (interaktívna mapa intermaps); v kroku 14 boli pod menom |
 
 „Počasie“ je hodina modelu najbližšia k času čítania, nie meranie – živá meteostanica pri strediskách nie
-je. Prvý deň predpovede je dnešok, kým lanovky bežia (9:00–16:00), potom zajtrajšok. Prepínač 3 dni /
-5 dní aj záložky stredísk fungujú bez JavaScriptu; prehliadač si pamätá naposledy otvorené stredisko
-(len u seba, v `localStorage`) a nabudúce ním začne. Na širokej obrazovke je blok v dvoch stĺpcoch:
-vľavo prítomnosť (Stredisko hlási, Počasie s lavínovým stupňom a grafmi na čas prevádzky), vpravo predpoveď.
+je. Graf „Dnes“ ukazuje dnešok, kým lanovky bežia (9:00–16:00), potom sa nadpis zmení na „Zajtra“ a graf
+na zajtrajšok; „Predpoveď“ sa posunie s ním, takže žiadny deň nie je na stránke dvakrát (krok 14b).
+Prepínač 3 dni / 5 dní aj záložky stredísk fungujú bez JavaScriptu; prehliadač si pamätá naposledy
+otvorené stredisko (len u seba, v `localStorage`) a nabudúce ním začne. Grafy sa kreslia na šírku, ktorú
+im okno dáva (krok 14): na telefóne sa 3 dni zmestia, 5 dní sa posúva vnútri grafu (nie celá stránka), na
+širokej obrazovke má „Dnes“ najviac 640 px; bez JavaScriptu sú nakreslené na šírku telefónu.
 Čas prevádzky je 9:00–16:00 pre všetky štyri strediská (`liftOpenHour`, `liftCloseHour` v `src/config.ts`);
 grafy ho čítajú pre každé stredisko zvlášť a stredisko môže dostať vlastné `liftHours`, dnes ich nemá žiadne. Pruhy dobré / ujde / zlé, „Bez snehu“ a 10-dňový výhľad zo stránky
 odišli (rozhodnutie majiteľa 9. 12. 2026); ich výpočet beží ďalej a ukladá sa do logu sezóny, aby sa dal
 v máji 2027 overiť. Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – to hovorí
-časť „Stredisko hlási“ (len aktuálny stav, na ďalšie dni sa prevádzka predpovedať nedá) a odkazy pri
+tabuľka pod menom strediska (len aktuálny stav, na ďalšie dni sa prevádzka predpovedať nedá) a odkazy pri
 každom stredisku (snehová správa, webkamera).
 
 ## Ako sa počíta
 
 **Čo je na stránke:**
 
-- **Tri stanice na stredisko:** najnižšia a najvyššia stanica lanovky a stredná (skutočná medzistanica,
-  inak stred trate hlavného vleku; súradnice z OpenStreetMap, výšky staníc, nie marketingové rozpätia).
+- **Dve stanice na stredisko:** najnižšia a najvyššia stanica lanovky (súradnice z OpenStreetMap, výšky
+  staníc, nie marketingové rozpätia; strednú stanicu krok 14 zo stránky aj zo sťahovania vyhodil).
   Open-Meteo pri `elevation=` prepočíta len teplotu; zrážky, nárazy a slnko sú hodnoty bunky modelu. O
   daždi či snehu preto rozhoduje teplota stanice (do +1 °C sneh, 7 cm snehu = 10 mm vody).
-- **Počasie v troch výškach:** teplota prepočítaná na výšku stanice; vietor a „hmla“ (stanica v oblaku)
+- **Počasie hore a dole:** teplota prepočítaná na výšku stanice; vietor a „hmla“ (stanica v oblaku) hore
   z tlakových hladín modelu – neoverený odhad; obloha jedným slovom (sneží / prší od 0,2 mm za hodinu,
-  hmla, jasno až zamračené); nový sneh do rána a modelová výška snehu pre každú stanicu (METODIKA §4.9).
-  „Deň“ je čas prevádzky lanoviek, 9:00–16:00.
+  hmla, jasno až zamračené); nový sneh hore počas prevádzky a cez noc (METODIKA §4.9). „Deň“ je čas
+  prevádzky lanoviek, 9:00–16:00; denný súhrn (krok 14) je najnižšia a najvyššia teplota, najsilnejší priemerný
+  vietor, najsilnejší náraz, súčet snehu a dažďa a hodiny slnka za tento čas.
 - **Prašan** = aspoň 15 cm nového snehu pri hornej stanici od 9:00 predošlého dňa do 9:00.
-  Pravdepodobnosť je z kalibrovaného rozdelenia, ktoré sa s predstihom rozširuje; od 20 % svieti
-  **POWDER ALERT** (prvé dva dni), **POWDER POZOR** (tretí deň) alebo **POWDER VÝHĽAD** (ďalšie dni).
+  Pravdepodobnosť je z kalibrovaného rozdelenia, ktoré sa s predstihom rozširuje; od 20 % svieti pod
+  menom strediska **POWDER ALERT** (prvé dva dni), **POWDER POZOR** (tretí deň) alebo **POWDER VÝHĽAD** (ďalšie dni).
   „Okolo / až“ = medián a 90. percentil, k tomu suchý / vlhší / mokrý podľa teploty počas sneženia
   (§4.1–4.4).
 - **Lavíny:** stupeň 1–5 mikroregiónu EAWS, v ktorom leží horná stanica, zo správy LWD Kärnten
-  ([lawinen.report](https://lawinen.report/)), s výškou, denným chodom a tendenciou; v tabuľke „Počasie“
-  stupeň platný vo výške každej stanice. Len pre deň správy a len pre voľný terén mimo zjazdoviek (§4.8).
-- **Stredisko hlási a webkamery** sa nepočítajú, len preberajú: počty z mapy intermaps, výška snehu z
+  ([lawinen.report](https://lawinen.report/)), s výškou, denným chodom a tendenciou; v dlaždici „Počasie teraz“
+  stupeň hore a dole (zvlášť, len keď sa líšia). Len pre deň správy a len pre voľný terén mimo zjazdoviek (§4.8).
+- **Hlásenie strediska a webkamery** sa nepočítajú, len preberajú: počty z mapy intermaps, výška snehu z
   prehľadu Kärnten Werbung, obrázky z foto-webcam.eu (§4.10, §4.11).
 
 **Čo sa počíta ďalej, ale ide len do logu sezóny** (stránka to od kroku 11b nekreslí; v máji 2027 sa to
@@ -188,7 +191,7 @@ Open-Meteo sa volá postupne; `scripts/lib/cache.ts` pri minútovom limite čak�
 
 ## Stav a denník krokov
 
-Stav k 9. 12. 2026: kroky 0–11 sú hotové, krok 12 (úpravy rozhrania podľa spätnej väzby) beží. Rozhodujúci
+Stav k 9. 12. 2026: kroky 0–14 sú hotové. Rozhodujúci
 test modelu je sezóna 2026/27. Každý krok je samostatný commit schválený majiteľom; rozhodnutia s
 dátumom sú v METODIKA §2.
 
@@ -211,6 +214,8 @@ dátumom sú v METODIKA §2.
 | 13 – viditeľnosť | 9. 12. 2026 | dlaždica „Viditeľnosť hore“ v riadku „teraz“ (miesto určil majiteľ: medzi „Obloha a zrážky“ a lavínami): **zlá**, keď je horná stanica v oblaku (ICON-D2, tlakové hladiny), keď hore sneží aspoň 0,7 cm za hodinu alebo keď IFS 9 km dáva pod 1 km; **zhoršená** pri slabšom sneženiu alebo pod 5 km; inak **dobrá**; chýbajúci údaj dá pomlčku, nikdy „dobrá“. IFS sa pýta navyše na `visibility` (ten istý zdroj, Open-Meteo); snímka verzie 10 (`inCloud`, `visibilityM`). Hranice sú voľby zobrazenia v `weather.visibility`, proti meraniam neoverené | §2, §4.9 |
 | 13b – pásik viditeľnosti | 9. 12. 2026 | predpokladaná viditeľnosť ako graf (zadanie majiteľa): pod grafmi „Počas prevádzky“ pásik „Viditeľnosť hore“ po hodinách podľa pravidla dlaždice (spoločná funkcia `visibilityOf`, takže sa nerozídu) – úrovne, nie krivka v km, lebo IFS dáva jednu hodnotu na 9 km a oblak pri stanici nevidí; kilometre sú len v bubline hodiny. Slovo v úseku, s dôvodom, keď sa zmestí; inak odtiene pomenované nad pásikom; hodina bez údaja je prázdny čiarkovaný úsek. Bez nového zdroja; snímka verzie 11 (`topInCloud`, `visibilityM` v `liftHourly`) | §2, §4.9 |
 | 13c – farby a vietor v grafoch | 9. 12. 2026 | zadanie majiteľa po prezretí 13b: (0) preverený nesúlad snehu – 4 cm v grafe Bad Kleinkirchheim boli vymyslené dáta lokálnej ukážky 13b (zapísané len do čiar grafu), v skutočných dátach sa graf, nočný sneh a Predpoveď zhodujú; skutočný rozdiel dvoch modelov je len po záverečnej, kým sa stránka neobnoví (grafy zajtrajška z ICON-D2, riadok zajtrajška v Predpovedi z IFS) – pod grafmi je teraz model a vtedy aj poznámka; (1) vietor: priemer hlavná čiara, nárazy pás nad ňou, nad 40 km/h jantárový, nad 60 km/h oranžový, pri hraniciach ich význam z pravidiel hodnotenia dňa; (2) jedna farba, jeden význam: dole slivková namiesto oranžovej (overené pre poruchy farbocitu), sneh svetlejšia modrá, dážď zelenomodrá s legendou pri oboch, varovné farby ako CSS premenné spoločné pre oba grafy; (3) pásik: čiara „teraz“ pod slovom, tooltip pre každý úsek | §2, §4.9 |
+| 14 – jeden stĺpec a graf s prepínačom | 9. 12. 2026 | zadanie majiteľa: blok strediska v jednom stĺpci – meno, odkazy ako rad tlačidiel, „Stredisko hlási“ vedľa „Počasie teraz“ (na telefóne pod sebou), pod nimi graf cez celú šírku; „Počas prevádzky“, „Predpoveď“ a rozbaľovací hodinový priebeh zlúčené do **jedného grafu s prepínačom Dnes / 3 dni / 5 dní** (otvára sa na 3 dňoch): dni vedľa seba len na čas prevádzky so spoločnou stupnicou v riadku, nad každým hlavička (obloha, teplota hore od–do, nový sneh, najsilnejší náraz, slnko), nočný sneh ako značka medzi dňami; dni, ktoré celé pokrýva ICON-D2 (pri dnešných dátach dnes a zajtra), po hodinách, ďalšie ako užšie **denné súhrny** z IFS s nápisom „výhľad“ – hranica sa číta z dát; stred a pokrývka modelu zo stránky zmizli (stredná stanica sa už nesťahuje); dlaždice „teraz“ podfarbené pri každej hodnote za hranicou; význam hraníc vetra v legende riadku, nie v ploche grafu; z legendy nad grafom zmizli „nový sneh“ a „dážď“; riadky snehu a dažďa nižšie; graf sa kreslí na šírku okna; snímka verzie 12 | §2, §4.9 |
+| 14b – „Dnes“ a „Predpoveď“ | 9. 12. 2026 | zadanie majiteľa po prezretí kroku 14 (rozloženie podľa meteogramu ALADIN, grafika naša): tabuľka hlásenia hneď pod menom bez nadpisu „Stredisko hlási“; graf s prepínačom rozdelený na **„Dnes“** (s dátumom, po záverečnej „Zajtra“; bez prepínača, len graf jedného dňa s riadkom dňa nad ním) a **„Predpoveď“ s prepínačom 3 dni / 5 dní** na dni po dni z „Dnes“, takže dnešok ani zajtrajšok nie sú na stránke dvakrát; v predpovedi bez hlavičiek nad dňami – pod každým riadkom časová os s hodinami, dňom a dátumom, súhrnné dni majú „výhľad“ na osi; vyhodené riadky „Prevádzka 9:00 – 16:00“, „Nočný sneh …“ a „Graf a nočný sneh: Model …“ – nočný sneh je značka „v noci +X cm“ na začiatku prvého dňa a medzi dňami, modely menuje veta pod predpoveďou; odkazy ako tlačidlá na konci bloku, nad „Ako čítať tabuľky?“; hodinové čiary IFS o deň dlhšie pre piaty deň predpovede (dáta už boli v odpovedi, nič nové sa nesťahuje, log sezóny bez zmeny); riadok samých súhrnov sa v úzkom okne posúva, namiesto aby sa stĺpce zúžili pod 64 px; snímka ostáva verzie 12 | §2, §4.9 |
 
 ## Sezóna 2026/27
 
@@ -264,7 +269,10 @@ dátumom sú v METODIKA §2.
 - **Spätná väzba na nové rozhranie (krok 11)** – slová oblohy, poradie častí, výber kamier, prahy 0,2 mm
   (sneží / prší), 0,5 mm (zrážky cez deň), 80 % (hmla) a 5 % (šanca na prašan pri dni) sú voľby zobrazenia,
   nie merania. Záložky (krok 12a) skrátili stránku na jedno stredisko; aj tak je na telefóne dlhšia;
-  obrázky webkamier sú od kroku 12c vypnuté, hodinový graf je rozbaľovací.
+  obrázky webkamier sú od kroku 12c vypnuté. Od kroku 14 je predpoveď na ďalšie dni len v grafe; od kroku
+  14b v nej nie sú obloha slovom, hodiny slnka, najsilnejší náraz ako číslo dňa ani šanca na prašan po dňoch
+  (hlavičky nad dňami odišli; nárazy ukazujú stĺpce, prašan svieti pod menom strediska). Rozhodnutie majiteľa,
+  či niečo z toho vrátiť, napr. do bubliny dňa.
 - **Hodiny prevádzky po strediskách (krok 12b)** – grafy „počas prevádzky“ vedia čítať vlastné hodiny
   strediska (`liftHours`), ale v konfigurácii je len spoločných 9:00–16:00; presné hodiny jednotlivých
   stredísk (napr. 8:30) treba zistiť a doplniť, ak sa líšia. Priemerný vietor vo výške stanice (z tlakových
@@ -275,11 +283,16 @@ dátumom sú v METODIKA §2.
   štvorec 9 × 9 km (Falkert a Turracher Höhe majú rovnaké čísla), preto má prednosť oblak vo výške stanice
   z ICON-D2. Kontrast (ploché svetlo pri zamračenej oblohe) nevie. Overiť by sa dalo na webkamerách alebo
   na hláseniach SYNOP z Villacher Alpe (METODIKA §3.3, §3.6) – zatiaľ nenavrhnuté.
-- **Zajtrajšok z dvoch modelov (krok 13c)** – po záverečnej, kým sa stránka neobnoví, sú grafy a nočný sneh
-  zajtrajška z ICON-D2 a riadok zajtrajška v Predpovedi z IFS; pod grafmi to je napísané. Zjednotiť by sa
-  dalo tak, že by Predpoveď brala zajtrajšok z ICON-D2 (pokrýva ho) – to je zmena Predpovede a rozhodnutie
-  majiteľa. Hranice vetra 40 a 60 km/h sú pravidlá hodnotenia dňa tejto stránky, nie limity lanoviek;
-  60 km/h proti zastaveniam lanoviek overené nie je (METODIKA §4.5).
+- **Hodinové dni a súhrny (kroky 14, 14b)** – zadanie predpokladalo, že súhrnom budú „typicky štvrtý a piaty“ deň.
+  ICON-D2 ale na Open-Meteo siaha asi 48 h, takže okrem „Dnes“ je v „Predpovedi“ po hodinách obyčajne len
+  jej prvý deň a ostatné sú súhrny. Po záverečnej, kým sa stránka neobnoví zo snímky stiahnutej po 16:00, je
+  „Predpoveď“ celá zo súhrnov a pri „5 dní“ ukáže len 4 dni (IFS v starej snímke ďalej nesiaha). Hodinové
+  ďalšie dni by sa dali kresliť z hodín IFS – v jednom riadku by sa potom miešali dva modely po hodinách;
+  rozhodnutie majiteľa. Rozdiel dvoch modelov pre zajtrajšok z kroku 13c zanikol: od kroku 14b nie je
+  žiadny deň na stránke dvakrát a veta pod predpoveďou menuje, ktoré dni sú z ktorého modelu. Hranice vetra 40 a 60 km/h sú pravidlá hodnotenia dňa tejto stránky, nie limity
+  lanoviek; 60 km/h proti zastaveniam lanoviek overené nie je (METODIKA §4.5). Bubliny s hodnotami hodiny
+  (`<title>`) sa na dotykovom displeji neukážu – telefón vidí čísla v riadku dňa nad „Dnes“, pri
+  stĺpcoch súhrnov a v osiach.
 
 **Na prefit po sezóne (máj 2027), teraz nemeniť:** stopové úhrny (eHYD 0,001 cm, šum ΔHS LWD) sa v
 `scripts/model-fit.ts` rátajú ako „snežilo“ – jeden prah 1 cm pre všetky zdroje; sklon predstihu ICON-D2

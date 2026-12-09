@@ -23,11 +23,13 @@ import {
   buildSkiSnapshot,
   curveProb,
   dayQuality,
+  daySky,
   firstSkiDate,
   horizonDates,
   horizonUrl,
   judgeDay,
   levelsUrl,
+  liftDay,
   liftDayAt,
   liftHoursOf,
   liftsUrl,
@@ -163,20 +165,18 @@ test("prvý lyžiarsky deň je dnes, kým lanovky bežia, potom zajtra", () => {
   assert.equal(horizonDates(cfg, "long", DAY).length, 10);
 });
 
-test("každé stredisko má dva body, vrchol pred dolnou stanicou; stredné stanice až za pármi a len mimo ansámblu", () => {
+test("každé stredisko má dva body, vrchol pred dolnou stanicou; rovnaké body vo všetkých horizontoch, žiadna stredná stanica", () => {
   const R = cfg.resorts.length;
   const pts = requestPoints(cfg, "short");
-  assert.equal(pts.length, 3 * R);
+  assert.equal(pts.length, 2 * R);
   assert.deepEqual(requestPoints(cfg, "now"), pts);
-  assert.deepEqual(requestPoints(cfg, "long"), pts.slice(0, 2 * R));
+  assert.deepEqual(requestPoints(cfg, "long"), pts);
   cfg.resorts.forEach((r, i) => {
     assert.equal(pts[2 * i].resortId, r.id);
     assert.equal(pts[2 * i].role, "top");
     assert.equal(pts[2 * i + 1].role, "base");
-    assert.equal(pts[2 * R + i].resortId, r.id);
-    assert.equal(pts[2 * R + i].role, "mid");
     assert.ok(r.top.elevation > r.base.elevation, `${r.name}: vrchol musí byť vyššie ako dolná stanica`);
-    assert.ok(r.mid.elevation > r.base.elevation && r.mid.elevation < r.top.elevation, `${r.name}: stredná stanica musí byť medzi dolnou a hornou`);
+    assert.equal((r as { mid?: unknown }).mid, undefined, `${r.name}: stredná stanica sa od kroku 14 nepýta`);
   });
   const url = new URL(horizonUrl(cfg, "short", DAY));
   assert.equal(url.searchParams.get("elevation"), pts.map((p) => p.elevation).join(","));
@@ -364,9 +364,13 @@ test("snímka sa poskladá zo všetkých troch horizontov a sedí s konfiguráci
   const nowDay = snap.horizons.now.resorts[0].days[0] as { status: string; freshSnowCm: number | null };
   assert.equal(nowDay.status, "good");
   assert.equal(nowDay.freshSnowCm, 0);
-  const shortHourly = (snap.horizons.short.resorts[0] as { hourly: { timesMs: number[] } }).hourly;
-  assert.equal(shortHourly.timesMs.length, 24 * cfg.horizons.short.days);
-  assert.equal(localDateOf(shortHourly.timesMs[0] - HOUR_MS, tz), DAY);
+  // Both deterministic horizons carry the chart's hourly lines; the old per-day table and hourly block are gone.
+  for (const key of ["now", "short"] as const) {
+    const r0 = snap.horizons[key].resorts[0] as { liftHourly: { timesMs: number[] }; hourly?: unknown; days: { levels?: unknown }[] };
+    assert.equal(localDateOf(r0.liftHourly.timesMs[0], tz), addDays(DAY, -1));
+    assert.equal(r0.hourly, undefined);
+    assert.equal(r0.days[0].levels, undefined);
+  }
   const longDays = snap.horizons.long.resorts[0].days as { goodPct: number; snowCm: object | null }[];
   assert.equal(longDays[0].goodPct, 100);
   // The last shown day's whole-day snow needs the midnight stamp after it.
@@ -479,8 +483,8 @@ test("POWDER_SNEH: stupeň podľa poradia dňa, značka ALERT od prahu p* = 1 / 
 
 test("snímka: powderSnow na deterministických dňoch, ansámbel bez zákona, konfigurácia sedí s fitom", () => {
   const snap = snapshotFor();
-  assert.equal(snap.version, 11);
-  assert.equal(SKI_SNAPSHOT_VERSION, 11);
+  assert.equal(snap.version, 12);
+  assert.equal(SKI_SNAPSHOT_VERSION, 12);
   assert.equal(snap.horizons.short.powderLaw, "ecmwf_ifs");
   assert.equal(snap.horizons.now.powderLaw, "icon_d2");
   assert.equal(snap.horizons.long.powderLaw, null);
@@ -902,6 +906,7 @@ function bootPage(snapshot: unknown, startMs: number, fetchImpl: (url: string, s
     console,
     AbortController,
     document: { visibilityState: "visible", getElementById: el, querySelectorAll: () => [], addEventListener() {} },
+    window: { addEventListener() {} },
     fetch: (url: string, init: { signal: AbortSignal }) => {
       calls.push(String(url));
       return fetchImpl(String(url), init.signal);
@@ -1024,9 +1029,9 @@ test("rovnaká snímka dá bajt po bajte rovnakú stránku; čas načítania je 
 });
 
 test("medzera v hodinových dátach preruší čiaru grafu, nespojí ju", () => {
-  const snap = snapshotFor((p, _m, t) => (p === TOP && t === at(3, addDays(DAY, 1)) ? { temp: null } : {}));
+  const snap = snapshotFor((p, _m, t) => (p === TOP && t === at(12) ? { temp: null } : {}));
   const html = clientRender().renderSki(snap, at(10));
-  const firstTop = html.split('<details class="sk-hourly">')[1].match(/<path class="sk-line sk-top" d="([^"]+)"/)![1];
+  const firstTop = html.split('<div class="sk-wx sk-today">')[1].match(/<path class="sk-line sk-top" d="([^"]+)"/)![1];
   assert.equal(firstTop.split("M").length - 1, 2);
 });
 
@@ -1085,16 +1090,13 @@ test("log predpovedí: v mesiacoch cronu do data/prospective/, mimo nich do doč
 // ---------------------------------------------------------------------------
 
 const R = cfg.resorts.length;
-/** Resort 0's middle station: the middle stations follow all the top/base pairs. */
-const MID = 2 * R;
-type LevelDayT = { tempMin: number | null; tempMax: number | null; windKmh: number | null; windFrom: string | null; precipMm: number | null; rainMm: number | null; snowDayCm: number | null; newSnowCm: number | null; depthCm: number | null; sky: string | null; skyHours: Record<string, number> | null };
-type Levels = { base: LevelDayT | null; mid: LevelDayT | null; top: LevelDayT | null };
-type Current = { timesMs: number[]; gustKmh: (number | null)[]; levels: Record<"base" | "mid" | "top", { tempC: (number | null)[]; precipMm: (number | null)[]; windKmh: (number | null)[]; sky: (string | null)[]; inCloud: (boolean | null)[]; snow24Cm: (number | null)[]; depthCm: (number | null)[] } | null> };
+type Current = { timesMs: number[]; gustKmh: (number | null)[]; levels: Record<"base" | "top", { tempC: (number | null)[]; precipMm: (number | null)[]; windKmh: (number | null)[]; sky: (string | null)[]; inCloud: (boolean | null)[] } | null> };
+type LiftHourly = { timesMs: number[]; topTempC: (number | null)[]; baseTempC: (number | null)[]; windKmh: (number | null)[]; gustKmh: (number | null)[]; precipMm: (number | null)[]; snowCm: (number | null)[]; topInCloud: (boolean | null)[]; sky: (string | null)[]; cloudPct: (number | null)[]; sunS: (number | null)[]; visibilityM?: (number | null)[] };
 
-/** A snapshot from responses that carry all three stations of every resort. */
-function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fetchedAtMs?: number; points?: number } = {}) {
+/** A snapshot from responses that carry the weather columns of every resort's two stations. */
+function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fetchedAtMs?: number } = {}) {
   const range = (key: HorizonKey) => requestDates(cfg, key, DAY);
-  const data = (key: HorizonKey, fill: Fill | undefined) => response(range(key).startDate, range(key).endDate, fill ?? (() => ({})), 1, opts.points ?? 3 * R);
+  const data = (key: HorizonKey, fill: Fill | undefined) => response(range(key).startDate, range(key).endDate, fill ?? (() => ({})), 1);
   return buildSkiSnapshot(
     {
       now: { data: data("now", opts.now), meta: null },
@@ -1106,10 +1108,15 @@ function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fet
     null
   );
 }
-const levelsOf = (snap: ReturnType<typeof weatherSnapshot>, key: "now" | "short", dayIndex = 0, resort = 0) => (snap.horizons[key].resorts[resort].days[dayIndex] as { levels: Levels }).levels;
+/** The hourly lines of a resort in a horizon (step 12b; since step 14 in both deterministic horizons). */
+const liftHourlyOf = (snap: ReturnType<typeof weatherSnapshot>, resort = 0, key: "now" | "short" = "now") => (snap.horizons[key].resorts[resort] as unknown as { liftHourly: LiftHourly }).liftHourly;
+/** The value of one line at one stamp. */
+const lineAt = (L: LiftHourly, name: keyof LiftHourly, ms: number) => (L[name] as unknown[])[L.timesMs.indexOf(ms)];
+/** One lift day of resort 0 from the lines of a horizon (what the chart's day head says). */
+const dayOf = (snap: ReturnType<typeof weatherSnapshot>, date = DAY, key: "now" | "short" = "now") => liftDay(liftHourlyOf(snap, 0, key), date, cfg.resorts[0], cfg);
 
-/** Bad Kleinkirchheim (resort 0): top 2043 m cold, middle 1363 m just below freezing, base 1017 m mild. */
-const tempOf = (p: number) => (p === TOP ? -6 : p === MID ? -1 : p === BASE ? 3 : -5);
+/** Bad Kleinkirchheim (resort 0): top 2043 m cold, base 1017 m mild. */
+const tempOf = (p: number) => (p === TOP ? -6 : p === BASE ? 3 : -5);
 /** ICON-D2's four levels over every point: calm and clear low down, windy and in cloud from 2000 m. */
 const D2_LEVELS: Record<number, Level> = {
   900: { height: 1000, wind: 10, cloud: 0 },
@@ -1124,7 +1131,6 @@ const wetDay: Fill = (p, _m, t) => ({
   wind: 8,
   sky: 50,
   levels: D2_LEVELS,
-  depth: p === TOP ? 0.5 : p === MID ? 0.2 : p === BASE ? 0.05 : 0.3,
 });
 
 test("hodnota vo výške stanice: lineárne medzi hladinami, mimo nich najbližšia, hladina bez hodnoty sa preskočí", () => {
@@ -1164,109 +1170,107 @@ test("obloha hodiny: mokrá hodina je sneh alebo dážď podľa teploty stanice,
   assert.equal(sky({ tempC: null }), null);
 });
 
-test("tri výšky: teplota, dážď alebo sneh, vietor a oblak z hladín pre každú stanicu zvlášť", () => {
-  const l = levelsOf(weatherSnapshot({ now: wetDay }), "now");
-  const top = l.top!, mid = l.mid!, base = l.base!;
-  assert.deepEqual([base.tempMin, mid.tempMin, top.tempMax], [3, -1, -6]);
-  // The same 3 mm of the cell: rain at the base, snow at the middle and the top station.
-  assert.deepEqual([base.precipMm, mid.precipMm, top.precipMm], [3, 3, 3]);
-  assert.deepEqual([base.rainMm, mid.rainMm, top.rainMm], [3, 0, 0]);
-  assert.deepEqual([base.snowDayCm, mid.snowDayCm, top.snowDayCm], [0, 2.1, 2.1]);
-  assert.deepEqual([base.sky, mid.sky, top.sky], ["rain", "snow", "snow"]);
-  // New snow to the morning: the night's 2 mm, where it was cold enough.
-  assert.deepEqual([base.newSnowCm, mid.newSnowCm, top.newSnowCm], [0, 1.4, 1.4]);
-  // Wind between the levels around each station (1017, 1363 and 2043 m), not the cell's 10 m wind.
-  assert.deepEqual([base.windKmh, mid.windKmh, top.windKmh], [10, 17, 31]);
-  assert.deepEqual([base.windFrom, mid.windFrom, top.windFrom], ["level", "level", "level"]);
-  // The top is in cloud in its four dry hours, the stations below are not.
-  assert.deepEqual(top.skyHours, { fog: 4, snow: 3 });
-  assert.deepEqual(mid.skyHours, { partly: 4, snow: 3 });
-  assert.deepEqual(base.skyHours, { partly: 4, rain: 3 });
-  // ICON-D2's own snow depth at each station at 09:00.
-  assert.deepEqual([base.depthCm, mid.depthCm, top.depthCm], [5, 20, 50]);
+test("hodinové čiary: teplota hore a dole, vietor vo výške vrcholu z hladín, nárazy, sneh alebo dážď, oblak, obloha a slnko pre každú hodinu", () => {
+  const L = liftHourlyOf(weatherSnapshot({ now: wetDay }));
+  assert.deepEqual([lineAt(L, "topTempC", at(11)), lineAt(L, "baseTempC", at(11))], [-6, 3]);
+  // Wind between the levels around the top station (2043 m), not the cell's 10 m wind; the gust is the cell's.
+  assert.deepEqual([lineAt(L, "windKmh", at(11)), lineAt(L, "gustKmh", at(11))], [31, 10]);
+  // The cell's 1 mm is snow at the cold top: 0.7 cm.
+  assert.deepEqual([lineAt(L, "precipMm", at(11)), lineAt(L, "snowCm", at(11)), lineAt(L, "snowCm", at(10))], [1, 0.7, 0]);
+  // The top is in cloud; a dry hour there is "fog", a wet one "snow". The cell's cloud cover and sunshine as they came.
+  assert.deepEqual([lineAt(L, "topInCloud", at(10)), lineAt(L, "sky", at(10)), lineAt(L, "sky", at(11))], [true, "fog", "snow"]);
+  assert.deepEqual([lineAt(L, "cloudPct", at(10)), lineAt(L, "sunS", at(10))], [50, 3600]);
 });
 
-test("tri výšky: deň sa volá po zrážkach od dvoch mokrých hodín, po oblaku od štyroch hodín v ňom, inak po oblačnosti", () => {
+test("deň v hlavičke grafu: rozpätie teplôt a najsilnejší vietor z hodín, ktoré graf kreslí; sneh, dážď, slnko a obloha z hodín prevádzky", () => {
+  const d = dayOf(weatherSnapshot({ now: wetDay }));
+  const hrs = liftHoursOf(cfg.resorts[0], cfg);
+  assert.deepEqual([d.openMs, d.closeMs, d.hours], [at(hrs.open), at(hrs.close), hrs.close - hrs.open]);
+  assert.equal(d.complete, true);
+  assert.deepEqual([d.topTemp, d.baseTemp], [{ min: -6, max: -6 }, { min: 3, max: 3 }]);
+  assert.deepEqual([d.windKmh, d.gustKmh], [31, 10]);
+  // 3 wet hours at the cold top: 2.1 cm of snow, no rain; the night's 2 mm is not the day's.
+  assert.deepEqual([d.snowCm, d.rainMm], [2.1, 0]);
+  assert.equal(d.sunHours, hrs.close - hrs.open);
+  assert.equal(d.sky, "snow");
+  // Warm at the top as well: the same 3 mm are rain.
+  const warm = dayOf(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), temp: 4 }) }));
+  assert.deepEqual([warm.snowCm, warm.rainMm, warm.sky], [0, 3, "rain"]);
+});
+
+test("deň v hlavičke grafu sa volá po zrážkach od dvoch mokrých hodín, po oblaku od štyroch hodín v ňom, inak po oblačnosti", () => {
   const day = (wet: number, cloudAtTop: number, sky = 50) =>
-    levelsOf(weatherSnapshot({ now: (p, _m, t) => ({ temp: tempOf(p), precip: t > at(10) && t <= at(10 + wet) ? 1 : 0, sky, levels: { ...D2_LEVELS, 800: { height: 2000, wind: 30, cloud: t <= at(13) ? cloudAtTop : 0 }, 700: { height: 3000, wind: 60, cloud: t <= at(13) ? cloudAtTop : 0 } } }) }), "now").top!;
-  assert.equal(day(1, 0).sky, "partly");
-  assert.equal(day(2, 0).sky, "snow");
+    dayOf(weatherSnapshot({ now: (p, _m, t) => ({ temp: tempOf(p), precip: t > at(10) && t <= at(10 + wet) ? 1 : 0, sky, levels: { ...D2_LEVELS, 800: { height: 2000, wind: 30, cloud: t <= at(13) ? cloudAtTop : 0 }, 700: { height: 3000, wind: 60, cloud: t <= at(13) ? cloudAtTop : 0 } } }) })).sky;
+  assert.equal(day(1, 0), "partly");
+  assert.equal(day(2, 0), "snow");
   // In cloud at 10:00-13:00 (four lift hours); one of them wet leaves three.
-  assert.equal(day(0, 100).sky, "fog");
-  assert.equal(day(1, 100).sky, "partly");
-  assert.equal(day(0, 79, 95).sky, "overcast");
-  assert.equal(day(0, 0, 10).sky, "clear");
+  assert.equal(day(0, 100), "fog");
+  assert.equal(day(1, 100), "partly");
+  assert.equal(day(0, 79, 95), "overcast");
+  assert.equal(day(0, 0, 10), "clear");
+  // The rule on its own: words and cloud of the hours, null when a word it needs is missing.
+  assert.equal(daySky(["rain", "snow", "rain"], [100, 100, 100], cfg), "rain");
+  assert.equal(daySky(["clear", null], [0, 0], cfg), null);
+  assert.equal(daySky(["clear", "clear"], [0, null], cfg), null);
+  assert.equal(daySky([], [], cfg), null);
 });
 
-test("tri výšky: bez hladín vietor z 10 m a žiadny oblak; chýbajúca hodina necháva hodnotu prázdnu, nie nulovú", () => {
-  const noLevels = levelsOf(weatherSnapshot({ now: (p) => ({ temp: tempOf(p), wind: 8, sky: 100 }) }), "now").top!;
-  assert.equal(noLevels.windKmh, 8);
-  assert.equal(noLevels.windFrom, "surface");
-  assert.equal(noLevels.sky, "overcast");
+test("hodinové čiary bez hladín: vietor z 10 m a žiadny oblak; chýbajúca hodina necháva hodnotu dňa prázdnu, nie nulovú ani užšiu", () => {
+  const noLevels = weatherSnapshot({ now: (p) => ({ temp: tempOf(p), wind: 8, sky: 100 }) });
+  const L = liftHourlyOf(noLevels);
+  assert.deepEqual([lineAt(L, "windKmh", at(11)), lineAt(L, "topInCloud", at(11)), lineAt(L, "sky", at(11))], [8, null, "overcast"]);
+  assert.equal(dayOf(noLevels).sky, "overcast");
   // Nothing asked for at all (the verification stations' request): no wind, no sky, but the temperature stays.
-  const bare = levelsOf(weatherSnapshot({ now: (p) => ({ temp: tempOf(p) }) }), "now").top!;
-  assert.deepEqual([bare.windKmh, bare.windFrom, bare.sky, bare.skyHours, bare.depthCm], [null, null, null, null, null]);
-  assert.equal(bare.tempMin, -6);
-  const gap = levelsOf(weatherSnapshot({ now: (p, _m, t) => ({ ...wetDay(p, 0, t), ...(t === at(12) ? { temp: null } : {}), ...(t === at(14) ? { precip: null } : {}) }) }), "now").top!;
-  assert.deepEqual([gap.tempMin, gap.tempMax, gap.precipMm, gap.rainMm, gap.snowDayCm, gap.sky], [null, null, null, null, null, null]);
-  assert.equal(gap.windKmh, 31);
-  assert.equal(gap.newSnowCm, 1.4);
-  // Responses with only the pairs (the ensemble's shape) leave the middle station out.
-  const pairs = levelsOf(weatherSnapshot({ now: wetDay, points: 2 * R }), "now");
-  assert.equal(pairs.mid, null);
-  assert.equal(pairs.top!.windKmh, 31);
+  const bare = dayOf(weatherSnapshot({ now: (p) => ({ temp: tempOf(p) }) }));
+  assert.deepEqual([bare.windKmh, bare.sky, bare.topTemp], [null, null, { min: -6, max: -6 }]);
+  assert.equal(bare.complete, true, "deň bez vetra a oblohy je stále celý: teploty, zrážky a nárazy má");
+  const gap = dayOf(weatherSnapshot({ now: (p, _m, t) => ({ ...wetDay(p, 0, t), ...(p === TOP && t === at(12) ? { temp: null } : {}), ...(t === at(14) ? { precip: null } : {}) }) }));
+  assert.deepEqual([gap.complete, gap.topTemp, gap.snowCm, gap.rainMm, gap.sky], [false, null, null, null, null]);
+  assert.deepEqual([gap.baseTemp, gap.windKmh, gap.gustKmh, gap.sunHours], [{ min: 3, max: 3 }, 31, 10, 7]);
+  // No lines at all: every value null.
+  const none = liftDay({ timesMs: [] } as unknown as LiftHourly, DAY, cfg.resorts[0], cfg);
+  assert.deepEqual([none.complete, none.topTemp, none.gustKmh, none.snowCm, none.sky], [false, null, null, null, null]);
 });
 
-test("tri výšky: IFS berie hladiny z druhej odpovede a výšku snehu od úrovne ICON-D2; pokazená odpoveď stojí len hladiny", () => {
+test("IFS berie hladiny z druhej odpovede; pokazená odpoveď stojí len hladiny", () => {
   const range = requestDates(cfg, "short", DAY);
   const ifsLevels = (): Record<number, Level> => ({ 925: { height: 800, wind: 5, cloud: 0 }, 850: { height: 1500, wind: 20, cloud: 40 }, 700: { height: 3000, wind: 60, cloud: 100 } });
-  // IFS's own depth is 30 cm everywhere on the first morning and 40 cm on every later one.
-  const short: Fill = (p, _m, t) => ({ temp: tempOf(p), wind: 8, sky: 50, depth: t <= at(9) ? 0.3 : 0.4 });
-  const snap = weatherSnapshot({ now: wetDay, short, levels: levelsResponse(range.startDate, range.endDate, ifsLevels) });
+  const short: Fill = (p) => ({ temp: tempOf(p), wind: 8, sky: 50 });
+  const snap = weatherSnapshot({ now: wetDay, short, levels: levelsResponse(range.startDate, range.endDate, ifsLevels, 2 * R) });
   assert.equal(snap.horizons.now.levelsFrom, "icon_d2");
   assert.equal(snap.horizons.short.levelsFrom, "ecmwf_ifs025");
   assert.equal(snap.horizons.long.levelsFrom, null);
-  const d0 = levelsOf(snap, "short", 0), d1 = levelsOf(snap, "short", 1);
   // 2043 m between 850 hPa (1500 m, 20 km/h) and 700 hPa (3000 m, 60 km/h); cloud there 62 % - not in cloud.
-  assert.deepEqual([d0.top!.windKmh, d0.top!.windFrom, d0.top!.sky], [34, "level", "partly"]);
-  assert.equal(d0.base!.windKmh, 10);
-  // ICON-D2's level on the first day (50 / 20 / 5 cm) plus IFS's own change (+10 cm from the second day).
-  assert.deepEqual([d0.base!.depthCm, d0.mid!.depthCm, d0.top!.depthCm], [5, 20, 50]);
-  assert.deepEqual([d1.base!.depthCm, d1.mid!.depthCm, d1.top!.depthCm], [15, 30, 60]);
-  assert.equal(snap.horizons.short.dates.length, 5);
-  assert.equal(levelsOf(snap, "short", 4).top!.depthCm, 60);
+  const L = liftHourlyOf(snap, 0, "short");
+  const t = at(11, addDays(DAY, 1));
+  assert.deepEqual([lineAt(L, "windKmh", t), lineAt(L, "topInCloud", t), lineAt(L, "sky", t)], [34, false, "partly"]);
+  assert.deepEqual([dayOf(snap, addDays(DAY, 1), "short").windKmh, dayOf(snap, addDays(DAY, 4), "short").sky], [34, "partly"]);
   // No answer, an error body or an answer with the wrong number of points: 10 m wind, nothing else lost.
-  for (const levels of [null, { error: true, reason: "x" }, levelsResponse(range.startDate, range.endDate, ifsLevels, 2 * R)]) {
+  for (const levels of [null, { error: true, reason: "x" }, levelsResponse(range.startDate, range.endDate, ifsLevels, 3 * R)]) {
     const s = weatherSnapshot({ now: wetDay, short, levels });
     assert.equal(s.horizons.short.levelsFrom, null);
-    assert.deepEqual([levelsOf(s, "short").top!.windKmh, levelsOf(s, "short").top!.windFrom], [8, "surface"]);
-    assert.equal(levelsOf(s, "short", 1).top!.depthCm, 60);
+    const B = liftHourlyOf(s, 0, "short");
+    assert.deepEqual([lineAt(B, "windKmh", t), lineAt(B, "topInCloud", t), lineAt(B, "topTempC", t)], [8, null, -6]);
   }
-  // Without ICON-D2's depth there is no level to add a change to.
-  const noAnchor = weatherSnapshot({ short });
-  assert.equal(levelsOf(noAnchor, "short").top!.depthCm, null);
   // A unit other than the verified one is a changed API, in either response.
-  const bad = levelsResponse(range.startDate, range.endDate, ifsLevels);
+  const bad = levelsResponse(range.startDate, range.endDate, ifsLevels, 2 * R);
   bad[0].hourly_units.wind_speed_850hPa = "m/s";
   assert.equal(weatherSnapshot({ short, levels: bad }).horizons.short.levelsFrom, null);
 });
 
-test("teraz: hodinové čiary od hodiny načítania pre tri stanice, sneh za 24 h dozadu; len v prvom horizonte", () => {
+test("teraz: hodinové čiary od hodiny načítania pre hornú a dolnú stanicu; len v prvom horizonte", () => {
   const snap = weatherSnapshot({ now: wetDay, fetchedAtMs: at(10) + 20 * 60_000 });
   const cur = (snap.horizons.now.resorts[0] as unknown as { current: Current }).current;
   assert.equal(cur.timesMs[0], at(10));
   assert.equal(cur.timesMs.length, cfg.weather.currentHours + 1);
   assert.equal(cur.timesMs[cur.timesMs.length - 1], at(10) + cfg.weather.currentHours * HOUR_MS);
+  assert.deepEqual(Object.keys(cur.levels).sort(), ["base", "top"]);
   const top = cur.levels.top!, base = cur.levels.base!;
   assert.deepEqual(top.tempC.slice(0, 2), [-6, -6]);
   assert.deepEqual(top.sky.slice(0, 5), ["fog", "snow", "snow", "snow", "fog"]);
   assert.deepEqual(base.sky.slice(0, 5), ["partly", "rain", "rain", "rain", "partly"]);
   assert.deepEqual(top.precipMm.slice(0, 3), [0, 1, 1]);
   assert.deepEqual(top.windKmh.slice(0, 2), [31, 31]);
-  // The night's 1.4 cm, then 0.7 cm with every wet hour; none of it is snow at the base.
-  assert.deepEqual(top.snow24Cm.slice(0, 5), [1.4, 2.1, 2.8, 3.5, 3.5]);
-  assert.deepEqual(base.snow24Cm.slice(0, 5), [0, 0, 0, 0, 0]);
-  assert.deepEqual([base.depthCm[0], cur.levels.mid!.depthCm[0], top.depthCm[0]], [5, 20, 50]);
   assert.equal(cur.gustKmh[0], 10);
   assert.equal((snap.horizons.short.resorts[0] as { current?: unknown }).current, undefined);
   // After the lifts close the first day is tomorrow, but "now" is still this evening.
@@ -1280,13 +1284,13 @@ test("lavíny podľa výšky: stupeň pásma, v ktorom stanica leží; hranica l
   const res = (id: string) => cfg.resorts.find((r) => r.id === id)!;
   // 10 Feb 2026, Nockberge: 1 below 1800 m, 3 from 1800 m up.
   const bkk = res("bad-kleinkirchheim"), feb = entry("2026-02-10", "bad-kleinkirchheim");
-  assert.deepEqual([bkk.base, bkk.mid, bkk.top].map((s) => avalancheAt(feb, s.elevation, cfg)!.level), [1, 1, 3]);
+  assert.deepEqual([bkk.base, bkk.top].map((s) => avalancheAt(feb, s.elevation, cfg)!.level), [1, 3]);
   assert.equal(avalancheAt(feb, 1799, cfg)!.level, 1);
   assert.equal(avalancheAt(feb, 1800, cfg)!.level, 3);
   assert.deepEqual(avalancheAt(feb, 2043, cfg), { level: 3, earlier: null, later: null });
   // Hochrindl's lifts end below the 1900 m from which its region had level 2 that day.
   const hr = res("hochrindl");
-  assert.deepEqual([hr.base, hr.mid, hr.top].map((s) => avalancheAt(entry("2026-02-10", "hochrindl"), s.elevation, cfg)!.level), [1, 1, 1]);
+  assert.deepEqual([hr.base, hr.top].map((s) => avalancheAt(entry("2026-02-10", "hochrindl"), s.elevation, cfg)!.level), [1, 1]);
   // 25 Jan 2026: 1 in the morning, in the afternoon 2 above the treeline (taken as cfg.weather.treelineM).
   const jan = entry("2026-01-25", "turracher-hoehe"), th = res("turracher-hoehe");
   assert.deepEqual(avalancheAt(jan, th.top.elevation, cfg), { level: 2, earlier: 1, later: 2 });
@@ -1305,29 +1309,56 @@ test("lavíny podľa výšky: stupeň pásma, v ktorom stanica leží; hranica l
 const NBSP = " ";
 /** The block of one resort in the rendered page. */
 const resortHtml = (html: string, index = 0) => html.split('<section class="sk-resort"')[index + 1];
-/** The forecast day blocks of a resort block, in order. */
-const dayBlocks = (block: string) => block.split('<tbody class="sk-day').slice(1).map((b) => b.split("</tbody>")[0]);
+/** "Dnes" of a resort block (step 14b): its chart, up to the heading of "Predpoveď". */
+const todayOf = (block: string) => block.split('<div class="sk-wx sk-today">')[1].split("<h3><span>Predpoveď")[0];
+/** A chart of a resort block: 1 is "Dnes", 3 and 5 the views of "Predpoveď" (step 14b) - from its first line to its source line. */
+const viewOf = (block: string, n = 1) => (n === 1 ? todayOf(block) : block.split(`<div class="sk-view sk-view${n}">`)[1].split(/<div class="sk-view sk-view\d">|<h3>Webkamery|<p class="sk-links">|<\/section>/)[0]);
+/** The head over "Dnes": the day, its lines of text and the marked ones. */
+const headsOf = (view: string) =>
+  [...view.matchAll(/<div class="sk-dh" data-date="([\d-]+)">(.*?)<\/div>/g)].map((m) => ({
+    date: m[1],
+    lines: m[2].replace(/<\/(span|b)>/g, "|").replace(/<[^>]+>/g, "").split("|").map((x) => x.trim()).filter(Boolean),
+    over: [...m[2].matchAll(/<span class="sk-over" title="([^"]+)">([^<]+)<\/span>/g)].map((o) => [o[2], o[1]]),
+  }));
+/** The days of a view of "Predpoveď" as its first row's axis names them (step 14b): "H" for an hourly day,
+ * "S" for a summary ("výhľad" over its name) - with the day of the month: ["H:16", "S:17"]. */
+const daysOf = (view: string) => {
+  const names = [...view.matchAll(/<text class="sk-daytick" x="([\d.]+)"[^>]*>([^<]+)<\/text>/g)].map((m) => [m[1], m[2]]);
+  const first = names.slice(0, names.length / rowsOf(view).length);
+  const tags = new Set([...view.matchAll(/<text class="sk-sumtag" x="([\d.]+)"/g)].map((m) => m[1]));
+  return first.map(([x, name]) => `${tags.has(x) ? "S" : "H"}:${name.match(/(\d+)\.\u00a0\d+\.$/)![1]}`);
+};
+/** The titles of a view's rows. */
+const rowsOf = (view: string) => [...view.matchAll(/<text class="sk-ptitle"[^>]*>([^<]+)</g)].map((m) => m[1]);
 
-test("stránka: blok na stredisko s riadkom teraz, grafmi na čas prevádzky a tabuľkou dní; žiadne pruhy ani 10-dňový výhľad; odkazy len na strediská a zdroje", () => {
+test("stránka: jeden stĺpec na stredisko – meno, hlásenie vedľa počasia teraz, Dnes, Predpoveď s prepínačom, odkazy; žiadna tabuľka dní, stred ani 10-dňový výhľad; odkazy len na strediská a zdroje", () => {
   const page = renderSkiPage(weatherSnapshot({ now: wetDay }));
   const html = mainOf(page);
   const count = (re: RegExp) => [...html.matchAll(re)].length;
   assert.equal(count(/<section class="sk-resort"/g), R);
   assert.equal(count(/<dl class="sk-facts">/g), R);
-  assert.equal(count(/<svg class="sk-svg sk-liftsvg"/g), R);
-  assert.doesNotMatch(html, /sk-now"/);
-  assert.equal(count(/<table class="sk-lv sk-days">/g), R);
-  assert.equal(count(/class="sk-hourly"/g), R);
-  // Five days per resort, the last two behind the "5 dní" switch.
-  assert.equal(count(/<tbody class="sk-day/g), R * cfg.horizons.short.days);
-  assert.equal(count(/<tbody class="sk-day sk-far">/g), R * (cfg.horizons.short.days - 3));
-  assert.equal(count(/<label for="sk-d3">3 dni<\/label><label for="sk-d5">5 dní<\/label>/g), R);
-  assert.match(html, /<input class="sk-daysw" type="radio" name="sk-days" id="sk-d3" aria-label="Predpoveď na 3 dni" checked><input class="sk-daysw" type="radio" name="sk-days" id="sk-d5" aria-label="Predpoveď na 5 dní">/);
-  const wide = clientRender().renderSki(weatherSnapshot({ now: wetDay }), at(10), { days: Infinity });
-  assert.match(wide, /id="sk-d3" aria-label="Predpoveď na 3 dni"><input class="sk-daysw" type="radio" name="sk-days" id="sk-d5" aria-label="Predpoveď na 5 dní" checked>/);
+  // "Dnes" is one chart without a switch; "Predpoveď" has two views, each its own chart, the switch's
+  // labels in its heading (step 14b).
+  assert.equal(count(/<div class="sk-wx sk-today">/g), R);
+  assert.equal(count(/<div class="sk-wx">/g), R);
+  for (const n of [3, 5]) assert.equal(count(new RegExp(`<div class="sk-view sk-view${n}">`, "g")), R);
+  assert.equal(count(/sk-view1/g), 0);
+  assert.equal(count(/<svg class="sk-svg sk-liftsvg"/g), 3 * R);
+  assert.equal(count(new RegExp(`<h3><span>Predpoveď</span><span class="sk-switch"><label for="sk-w3">3${NBSP}dni</label><label for="sk-w5">5${NBSP}dní</label></span></h3>`, "g")), R);
+  assert.match(html, /<input class="sk-viewsw" type="radio" name="sk-view" id="sk-w3" value="3" aria-label="Predpoveď: 3 dni" checked><input class="sk-viewsw" type="radio" name="sk-view" id="sk-w5" value="5" aria-label="Predpoveď: 5 dní">/);
+  // The order in a block (step 14b): the name, the resort's report (no heading) beside "now", "Dnes",
+  // "Predpoveď", the links last.
+  const block = resortHtml(html);
+  const order = ["<h2>", '<div class="sk-pair">', '<table class="sk-lv sk-rep">', "<h3>Počasie teraz", "<h3><span>Dnes", '<div class="sk-wx sk-today">', "<h3><span>Predpoveď", '<div class="sk-wx">', '<p class="sk-links">', "</section>"].map((x) => block.indexOf(x));
+  assert.ok(order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])), String(order));
+  // What step 14b took off: the heading of the report, the lift hours by the heading, the night's line and the model line under "Dnes".
+  assert.doesNotMatch(html, /Stredisko hlási<\/h3>|Počas prevádzky|<small>prevádzka|sk-night"|Nočný sneh hore:|Graf a nočný sneh/);
+  // What step 14 took off the page: the forecast table with its middle station and the model's snow
+  // depth, the hourly five days behind a fold, the right column.
+  assert.doesNotMatch(html, /sk-days|sk-daysw|sk-hourly|sk-col"|Predpoveď na|pokrývka|>stred<|stredná stanica/);
   // What the owner took off the page on 9 Dec 2026.
   assert.doesNotMatch(html, /dobré \d+ %|sk-prob|sk-share|Výhľad na|Bez snehu|scenár/);
-  assert.match(html, /Počasie a prvý deň: DWD ICON-D2 2,2 km · ďalšie dni: ECMWF IFS 9 km/);
+  assert.match(html, /Počasie teraz a hodinové dni: DWD ICON-D2 2,2 km · súhrny ďalších dní: ECMWF IFS 9 km/);
   assert.match(html, /Ako čítať tabuľky\?/);
   assert.match(html, /POWDER ALERT<\/b> svieti od 20 % na prvé 2 dni/);
   const allowed = new Set(["https://open-meteo.com/", "https://data.hub.geosphere.at/", "https://ehyd.gv.at/", cfg.avalanche.provider.url, cfg.avalanche.site.url, cfg.operations.lifts.home, cfg.operations.snow.url, cfg.webcams.provider.url, ...cfg.resorts.flatMap((r) => [r.links.snowReport, r.links.webcam, `https://winter.intermaps.com/${r.operations.intermaps}`, ...r.webcams.map((c) => `https://www.foto-webcam.eu/webcam/${c.id}/`)])]);
@@ -1340,6 +1371,14 @@ test("stránka: blok na stredisko s riadkom teraz, grafmi na čas prevádzky a t
   }
   // Every pictogram a cell refers to is defined once at the top.
   for (const id of new Set([...html.matchAll(/<use href="#(sk-i-[a-z]+)"/g)].map((m) => m[1]))) assert.ok(html.includes(`<symbol id="${id}"`), id);
+  // The page's stylesheet shows the checked view only, and marks its label - without a script.
+  const style = page.slice(page.indexOf("<style>"), page.indexOf("</style>"));
+  for (const n of [3, 5]) {
+    assert.ok(style.includes(`#sk-w${n}:not(:checked) ~ .sk-grid .sk-view${n}`), `pohľad ${n}: skrytie`);
+    assert.ok(style.includes(`#sk-w${n}:checked ~ .sk-grid label[for="sk-w${n}"]`), `pohľad ${n}: zvolený`);
+    assert.ok(style.includes(`#sk-w${n}:focus-visible ~ .sk-grid label[for="sk-w${n}"]`), `pohľad ${n}: klávesnica`);
+  }
+  assert.ok(!style.includes("#sk-w1"));
 });
 
 test("stránka, záložky: tlačidlo na stredisko, otvorené je prvé alebo zvolené; pravidlá štýlu skryjú ostatné aj bez skriptu", () => {
@@ -1362,10 +1401,13 @@ test("stránka, záložky: tlačidlo na stredisko, otvorené je prvé alebo zvol
   assert.deepEqual(tabs(other).map((m) => !!m[3]), cfg.resorts.map((_, i) => i === 2));
   const unknown = render.renderSki(snap, at(10), { resort: "nikde" });
   assert.deepEqual(tabs(unknown).map((m) => !!m[3]), cfg.resorts.map((_, i) => i === 0));
-  // The days switch and the tab are independent choices.
-  const both = render.renderSki(snap, at(10), { days: Infinity, resort: cfg.resorts[1].id });
-  assert.match(both, /id="sk-d5" aria-label="Predpoveď na 5 dní" checked>/);
+  // The forecast's view and the tab are independent choices; a view the page does not have - "Dnes" of
+  // step 14 among them - falls back to 3 days.
+  const both = render.renderSki(snap, at(10), { chart: 5, resort: cfg.resorts[1].id });
+  assert.match(both, /id="sk-w5" value="5" aria-label="Predpoveď: 5 dní" checked>/);
   assert.deepEqual(tabs(both).map((m) => !!m[3]), cfg.resorts.map((_, i) => i === 1));
+  for (const chart of [1, 4]) assert.match(render.renderSki(snap, at(10), { chart }), /id="sk-w3" value="3" aria-label="Predpoveď: 3 dni" checked>/);
+  assert.equal([...first.matchAll(/ checked>/g)].length, 2, "jeden zvolený pohľad a jedna otvorená záložka");
   // The generated page carries the three rules of every resort: hide, open tab, keyboard focus.
   const page = renderSkiPage(snap);
   const style = page.slice(page.indexOf("<style>"), page.indexOf("</style>"));
@@ -1377,27 +1419,30 @@ test("stránka, záložky: tlačidlo na stredisko, otvorené je prvé alebo zvol
   assert.ok(!page.includes("sk-nav"));
   // Nothing stands between the header and the tabs; the model runs are named in the explanation.
   assert.ok(first.indexOf('<input class="sk-tabsw"') < first.search(/<p[ >]/), "pred záložkami nie je žiadny odsek");
-  assert.match(first, /Táto stránka je z behov: Počasie a prvý deň: DWD ICON-D2 2,2 km · ďalšie dni: ECMWF IFS 9 km\.<\/p>/);
+  assert.match(first, /Táto stránka je z behov: Počasie teraz a hodinové dni: DWD ICON-D2 2,2 km · súhrny ďalších dní: ECMWF IFS 9 km\.<\/p>/);
 });
 
-/** The "Počasie" part of a resort block: the row of key values and the lift-hours charts. */
-const weatherPart = (block: string) => block.split("<h3>Počasie")[1].split(/<h3>Webkamery|<\/div><div class="sk-col">/)[0];
+/** "Počasie teraz" of a resort block: its heading's note and its tiles. */
+const weatherPart = (block: string) => block.split("<h3>Počasie teraz")[1].split("</dl>")[0];
 /** One key value of the row, by its label: what stands in its <dd>. */
 const factOf = (block: string, label: string) => block.split(`<dt>${label}`)[1].split("<dd>")[1].split("</dd>")[0];
+/** Whether a tile carries the warning background (step 14: whenever its value is past a limit). */
+const overOf = (block: string, label: string) => new RegExp(`<div class="sk-over"><dt>${label}`).test(block);
 
-test("stránka, teraz: riadok hodnôt pre hodinu modelu najbližšiu k času čítania – hore a dole, bez stredu; dole nad nulou je zvýraznené; staré dáta sa priznajú", () => {
+test("stránka, teraz: riadok hodnôt pre hodinu modelu najbližšiu k času čítania – hore a dole, bez stredu; hodnota za hranicou je podfarbená so slovom prečo; staré dáta sa priznajú", () => {
   const render = clientRender();
   const snap = weatherSnapshot({ now: wetDay, fetchedAtMs: at(10) });
   const r0 = cfg.resorts[0];
   // 10:00: dry, the top in cloud. Top and base with their heights, no middle station.
   const ten = weatherPart(resortHtml(render.renderSki(snap, at(10) + 20 * 60_000)));
-  assert.match(ten, /^ <small>teraz · model pre dnes 10:00<\/small><\/h3><dl class="sk-facts">/);
+  assert.match(ten, /^ <small>model pre dnes 10:00<\/small><\/h3><dl class="sk-facts">/);
   assert.ok(ten.includes(`<div><dt>Hore <small>${r0.top.elevation}${NBSP}m</small></dt><dd>−6${NBSP}°C</dd></div>`));
-  assert.ok(ten.includes(`<div class="sk-warm"><dt>Dole <small>${r0.base.elevation}${NBSP}m</small></dt><dd>3${NBSP}°C<small>nad nulou</small></dd></div>`));
-  assert.equal(factOf(ten, "Vietor hore"), `31${NBSP}km/h<small>nárazy do 10${NBSP}km/h</small>`);
+  assert.ok(ten.includes(`<div class="sk-over"><dt>Dole <small>${r0.base.elevation}${NBSP}m</small></dt><dd>3${NBSP}°C<small>nad nulou</small></dd></div>`));
+  assert.ok(ten.includes(`<div><dt>Vietor hore</dt><dd>31${NBSP}km/h<small>nárazy do 10${NBSP}km/h</small></dd></div>`));
   assert.match(factOf(ten, "Obloha a zrážky"), /<use href="#sk-i-fog"\/><\/svg>hmla<\/span><small>bez zrážok<\/small>$/);
+  assert.equal(overOf(ten, "Obloha a zrážky"), false);
   // The top in cloud: poor visibility, marked like a warm base (step 13).
-  assert.ok(ten.includes(`<div class="sk-poor"><dt>Viditeľnosť hore</dt><dd>zlá<small>hore v oblaku</small></dd></div>`));
+  assert.ok(ten.includes(`<div class="sk-over"><dt>Viditeľnosť hore</dt><dd>zlá<small>hore v oblaku</small></dd></div>`));
   // Six tiles; the visibility between the sky and the avalanche level (the owner's wish).
   assert.deepEqual([...ten.matchAll(/<dt>([^<]+)/g)].map((m) => m[1].trim()), ["Hore", "Dole", "Vietor hore", "Obloha a zrážky", "Viditeľnosť hore", "Lavíny"]);
   assert.doesNotMatch(ten, /stred|<table/);
@@ -1406,18 +1451,28 @@ test("stránka, teraz: riadok hodnôt pre hodinu modelu najbližšiu k času č�
   assert.doesNotMatch(ten, /Nový sneh za 24|Sneh podľa modelu/);
   // 10:40 is nearer to the 11:00 hour, a wet one: one sky for the resort - snow at the top - with the rain at the base noted.
   const eleven = weatherPart(resortHtml(render.renderSki(snap, at(10) + 40 * 60_000)));
-  assert.match(eleven, /teraz · model pre dnes 11:00/);
+  assert.match(eleven, /model pre dnes 11:00/);
   assert.match(factOf(eleven, "Obloha a zrážky"), new RegExp(`sneží</span><small>0,7${NBSP}cm snehu za hodinu · dole dážď</small>$`));
+  assert.equal(overOf(eleven, "Obloha a zrážky"), false, "sneh hore nie je za hranicou");
   // Read long after the last hour the snapshot carries: that hour, named as old.
   const late = resortHtml(render.renderSki(snap, at(10, addDays(DAY, 1))));
-  assert.match(late, /<h3>Počasie <small>posledná hodina v dátach včera 22:00<\/small><\/h3>/);
+  assert.match(late, /<h3>Počasie teraz <small>posledná hodina v dátach včera 22:00<\/small><\/h3>/);
   // The base is marked only above 0 °C: exactly zero is not.
   const frozen = weatherPart(resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), temp: p === BASE ? 0 : tempOf(p) }) }), at(10))));
   assert.ok(frozen.includes(`<div><dt>Dole <small>${r0.base.elevation}${NBSP}m</small></dt><dd>0${NBSP}°C</dd></div>`));
-  assert.doesNotMatch(frozen, /sk-warm|nad nulou/);
-  // Responses without the middle station change nothing here: the row never read it.
-  const pairs = weatherPart(resortHtml(render.renderSki(weatherSnapshot({ now: wetDay, points: 2 * R }), at(10) + 20 * 60_000)));
-  assert.equal(pairs.split("<h4")[0], ten.split("<h4")[0]);
+  assert.doesNotMatch(frozen, /nad nulou/);
+  // Past the other limits (step 14): the top above 0 °C, gusts over 40 km/h with what that means, rain at the top.
+  const warm = weatherPart(resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), temp: p === TOP ? 2 : 5, gust: 45 }) }), at(10) + 40 * 60_000)));
+  assert.ok(warm.includes(`<div class="sk-over"><dt>Hore <small>${r0.top.elevation}${NBSP}m</small></dt><dd>2${NBSP}°C<small>nad nulou</small></dd></div>`));
+  assert.ok(warm.includes(`<div class="sk-over"><dt>Vietor hore</dt><dd>31${NBSP}km/h<small>nárazy do 45${NBSP}km/h · veterno</small></dd></div>`));
+  assert.equal(overOf(warm, "Obloha a zrážky"), true);
+  assert.match(factOf(warm, "Obloha a zrážky"), new RegExp(`prší</span><small>1${NBSP}mm za hodinu</small>$`));
+  const gustTile = (g: number) => weatherPart(resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), gust: g }) }), at(10))));
+  assert.equal(factOf(gustTile(65), "Vietor hore"), `31${NBSP}km/h<small>nárazy do 65${NBSP}km/h · lanovky môžu stáť</small>`);
+  assert.equal(overOf(gustTile(65), "Vietor hore"), true);
+  // Exactly on the limit is not over it.
+  assert.equal(factOf(gustTile(40), "Vietor hore"), `31${NBSP}km/h<small>nárazy do 40${NBSP}km/h</small>`);
+  assert.equal(overOf(gustTile(40), "Vietor hore"), false);
 });
 
 test("viditeľnosť hore: zlá v oblaku, pri hustom sneženiu a pod 1 km, zhoršená pri slabšom sneženiu a pod 5 km, inak dobrá; chýbajúci údaj nikdy nedá „dobrá“", () => {
@@ -1497,17 +1552,22 @@ test("čas prevádzky strediska: vlastné hodiny strediska, inak spoločné z ko
   assert.equal(liftDayAt(at(16) + 30 * 60_000, own, cfg), addDays(DAY, 1));
 });
 
-type LiftHourly = { timesMs: number[]; topTempC: (number | null)[]; baseTempC: (number | null)[]; windKmh: (number | null)[]; gustKmh: (number | null)[]; precipMm: (number | null)[]; snowCm: (number | null)[]; topInCloud: (boolean | null)[]; visibilityM?: (number | null)[] };
-const liftHourlyOf = (snap: ReturnType<typeof weatherSnapshot>, resort = 0) => (snap.horizons.now.resorts[resort] as unknown as { liftHourly: LiftHourly }).liftHourly;
 
-test("hodinové čiary na čas prevádzky: od poludnia predošlého dňa po koniec nasledujúceho, len v prvom horizonte; nočný sneh je súčet od záverečnej po otvorenie a medzera ho nezmenší", () => {
+test("hodinové čiary na čas prevádzky: od poludnia predošlého dňa po koniec dňa za posledným, v oboch deterministických horizontoch; nočný sneh je súčet od záverečnej po otvorenie a medzera ho nezmenší", () => {
   const snap = weatherSnapshot({ now: wetDay });
   const L = liftHourlyOf(snap);
   assert.equal(L.timesMs[0], at(13, addDays(DAY, -1)));
   assert.equal(L.timesMs[L.timesMs.length - 1], at(23, addDays(DAY, 1)));
   const i = (ms: number) => L.timesMs.indexOf(ms);
   assert.deepEqual([L.topTempC[i(at(11))], L.baseTempC[i(at(11))], L.windKmh[i(at(11))], L.gustKmh[i(at(11))], L.precipMm[i(at(11))], L.snowCm[i(at(11))]], [-6, 3, 31, 10, 1, 0.7]);
-  assert.equal((snap.horizons.short.resorts[0] as { liftHourly?: unknown }).liftHourly, undefined);
+  // IFS's lines (step 14) reach through the day after its fifth (step 14b: "Predpoveď" starts the day
+  // after the lift day) - the request's extra day, which ends at 23:00.
+  const S = liftHourlyOf(snap, 0, "short");
+  assert.equal(S.timesMs[0], at(13, addDays(DAY, -1)));
+  assert.equal(S.timesMs[S.timesMs.length - 1], at(23, addDays(DAY, cfg.horizons.short.days)));
+  assert.equal(S.timesMs.length, 11 + 24 * (cfg.horizons.short.days + 1));
+  assert.ok(dayOf(snap, addDays(DAY, cfg.horizons.short.days), "short").topTemp);
+  assert.equal((snap.horizons.long.resorts[0] as { liftHourly?: unknown }).liftHourly, undefined);
   // The night before DAY: 16:00 the day before to 09:00, with 2 mm at 03:00 as 1.4 cm of snow at the top.
   assert.deepEqual(nightSnow(L, DAY, cfg.resorts[0], cfg), { fromMs: at(16, addDays(DAY, -1)), toMs: at(9), cm: 1.4 });
   // The lift day's own snow is not the night's; the hour ending at the opening still is.
@@ -1528,29 +1588,41 @@ test("hodinové čiary na čas prevádzky: od poludnia predošlého dňa po koni
   assert.equal(nightSnow(warm, DAY, cfg.resorts[0], cfg).cm, 0);
 });
 
-test("stránka, počas prevádzky: grafy na hodiny prevádzky strediska s čiarou teraz, sneh v cm a dážď v mm len keď padajú, nočný sneh číslom, zhrnutie slovami; po záverečnej zajtrajší deň ako predpoveď", () => {
+test("stránka, Dnes: jeden panel na hodiny prevádzky strediska s čiarou teraz a súhrnom dňa nad ním, sneh v cm a dážď v mm len keď padajú, nočný sneh značkou, kým noc neprešla; po záverečnej Zajtra", () => {
   const render = clientRender();
   const snap = weatherSnapshot({ now: wetDay });
-  const part = (nowMs: number, s: unknown = snap, resort = 0) => weatherPart(resortHtml(render.renderSki(s, nowMs), resort)).split("<h4")[1];
+  const part = (nowMs: number, s: unknown = snap, resort = 0) => viewOf(resortHtml(render.renderSki(s, nowMs), resort), 1);
+  const heading = (nowMs: number, s: unknown = snap, resort = 0) => resortHtml(render.renderSki(s, nowMs), resort).split('<div class="sk-wx sk-today">')[0].split("<h3>").at(-1)!;
+  const nightMarks = (view: string) => [...view.matchAll(/<text class="(sk-nightmark[^"]*)" x="([\d.]+)" y="\d+" text-anchor="([a-z]+)"><title>([^<]+)<\/title>([^<]+)<\/text>/g)].map((m) => ({ cls: m[1], x: m[2], anchor: m[3], tip: m[4], text: m[5] }));
   const dash = `${NBSP}–${NBSP}`;
   const ten = part(at(10) + 20 * 60_000);
-  assert.ok(ten.startsWith(` class="sk-sub"><span>Počas prevádzky: dnes · piatok 15.${NBSP}1.</span> <small>prevádzka 9:00${dash}16:00</small></h4>`));
-  assert.ok(ten.includes(`<p class="sk-night">Nočný sneh hore: od včerajšej záverečnej <b>+1${NBSP}cm</b></p>`));
+  // The heading names the day (step 14b), nothing else; no line of the night's snow over the chart, the
+  // night is over at 10:20.
+  assert.equal(heading(at(10)), `<span>Dnes <small>15.${NBSP}1.</small></span></h3>`);
+  assert.ok(ten.startsWith(`<p class="sk-legend">`));
+  assert.deepEqual(nightMarks(ten), []);
+  // The day's head: its sky, the top's range, the lift hours' new snow, the strongest gust, the sun.
+  assert.deepEqual(headsOf(ten), [{ date: DAY, lines: ["sneží", `hore −6${NBSP}°C`, `nový sneh 2,1${NBSP}cm`, `nárazy do 10${NBSP}km/h`, `slnko 7${NBSP}h`], over: [] }]);
   const label = ten.match(/<svg class="sk-svg sk-liftsvg" viewBox="[^"]+" role="img" aria-label="([^"]+)"/)![1];
   assert.equal(label, `${cfg.resorts[0].name}, dnes · piatok 15.${NBSP}1., prevádzka 9:00${dash}16:00: teplota hore −6${NBSP}°C; dole 3${NBSP}°C; vietor hore do 31${NBSP}km/h; nárazy do 10${NBSP}km/h; nový sneh hore 2,1${NBSP}cm; viditeľnosť hore zlá 9:00–16:00`);
-  // Three panels - what falls at the cold top is snow, in centimetres - and the visibility strip; the
+  // Three rows - what falls at the cold top is snow, in centimetres - and the visibility strip; the
   // axis runs from opening to closing with a label per hour.
-  assert.deepEqual([...ten.matchAll(/<text class="sk-ptitle"[^>]*>([^<]+)</g)].map((m) => m[1]), ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Viditeľnosť hore"]);
+  assert.deepEqual(rowsOf(ten), ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Viditeľnosť hore"]);
   // The top station is in cloud all day: one span over the whole axis, named with its cause.
-  assert.deepEqual([...ten.matchAll(/<rect class="sk-vspan (sk-v-[a-z]+)" x="([\d.]+)" y="\d+" width="([\d.]+)"/g)].map((m) => [m[1], m[2], m[3]]), [["sk-v-poor", "34.0", "284.0"]]);
+  assert.deepEqual([...ten.matchAll(/<rect class="sk-vspan (sk-v-[a-z]+)" x="([\d.]+)" y="16" width="([\d.]+)"/g)].map((m) => [m[1], m[2], m[3]]), [["sk-v-poor", "34.0", "284.0"]]);
   assert.match(ten, /<text class="sk-vword sk-v-poor" x="176\.0" y="\d+" text-anchor="middle">zlá · hore v oblaku<\/text>/);
   assert.deepEqual([...ten.matchAll(/<text class="sk-tick" x="[\d.]+" y="\d+" text-anchor="(?:start|middle)">(\d+:00)</g)].map((m) => m[1]), ["9:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00"]);
   // Temperature at the top and the base, the gusts' thin edge and the mean wind as lines over the eight
-  // stamps 9:00-16:00; the 0 °C line and the gust limits, each named with what it means.
+  // stamps 9:00-16:00, and the 0 °C line.
   const paths = [...ten.matchAll(/<path class="sk-line (sk-[a-z]+)" d="([^"]+)"/g)].map((m) => [m[1], m[2].split(/[ML]/).length - 1]);
   assert.deepEqual(paths, [["sk-top", 8], ["sk-base", 8], ["sk-gust", 8], ["sk-mean", 8]]);
   assert.equal([...ten.matchAll(/<line class="sk-ref sk-zero"/g)].length, 1);
-  assert.deepEqual([...ten.matchAll(/<text class="sk-reflabel"[^>]*>([^<]+)</g)].map((m) => m[1]), [`${cfg.rules.gustFairKmh} veterno`, `${cfg.rules.gustBadKmh} lanovky môžu stáť`]);
+  // The gust limits (step 14): dashed lines in the plot, their numbers on the axis, their meaning in the
+  // key over the row - nothing written into the plot where the gusts' edge could cross it.
+  assert.deepEqual([...ten.matchAll(/<text class="sk-tick sk-reftick"[^>]*>(\d+)</g)].map((m) => m[1]), [String(cfg.rules.gustFairKmh), String(cfg.rules.gustBadKmh)]);
+  assert.ok(ten.includes(`<line class="sk-ref" x1="164.0" x2="174.0" y1="8.0" y2="8.0"/><text class="sk-tick" x="178.0" y="11">${cfg.rules.gustFairKmh} veterno</text>`));
+  assert.ok(ten.includes(`<text class="sk-tick" x="254.0" y="11">${cfg.rules.gustBadKmh} lanovky môžu stáť</text>`));
+  assert.doesNotMatch(ten, /sk-reflabel/);
   // The wind's two lines are named where they end, in the margin right of the plot (x 318 to 360), the
   // mean wind's name the stronger: the mean wind (31) above the gusts (10) here, as the model gives
   // them - so the band between them is empty and nothing is amber.
@@ -1562,6 +1634,9 @@ test("stránka, počas prevádzky: grafy na hodiny prevádzky strediska s čiaro
   const bars = [...ten.matchAll(/<rect class="sk-bar (sk-[a-z]+)" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(bars, [["sk-snow", "75.6", "38.6"], ["sk-snow", "116.1", "38.6"], ["sk-snow", "156.7", "38.6"]]);
   assert.doesNotMatch(ten, /sk-dry|Dážď hore/);
+  // The snow row is lower than the temperature and the wind (step 14).
+  const rowHeight = (title: string) => Number(ten.split(`>${title}</text>`)[1].match(/<line class="sk-gridline" x1="[\d.]+" x2="[\d.]+" y1="([\d.]+)"/)![1]) - 16;
+  assert.ok(rowHeight("Nový sneh hore (cm za hodinu)") < rowHeight("Teplota (°C)") * 0.75);
   // The "now" line at 10:20, a third into the second hour, in every panel and the strip; its word stands
   // above the first panel, clear of the hours under the last one.
   assert.equal([...ten.matchAll(/<line class="sk-nowline" x1="88\.1" x2="88\.1"/g)].length, 4);
@@ -1570,65 +1645,72 @@ test("stránka, počas prevádzky: grafy na hodiny prevádzky strediska s čiaro
   assert.equal([...ten.matchAll(/<rect class="sk-hit"/g)].length, 8);
   assert.ok(ten.includes(`<title>11:00 · teplota hore −6${NBSP}°C, dole 3${NBSP}°C · vietor 31${NBSP}km/h, nárazy 10${NBSP}km/h · nový sneh 0,7${NBSP}cm · viditeľnosť zlá: hore v oblaku</title>`));
   assert.ok(ten.includes(`<title>10:00 · teplota hore −6${NBSP}°C, dole 3${NBSP}°C · vietor 31${NBSP}km/h, nárazy 10${NBSP}km/h · bez zrážok · viditeľnosť zlá: hore v oblaku</title>`));
-  // The legend names only the two stations; the wind's lines and the precipitation panels name themselves.
+  // The legend names only the two stations (step 14): the wind's lines and the precipitation rows name themselves.
   assert.ok(ten.includes(`<p class="sk-legend"><span><i class="sk-top"></i>hore 2043${NBSP}m</span><span><i class="sk-base"></i>dole 1017${NBSP}m</span></p>`));
-  // Under the charts the model they are from; today's row in "Predpoveď" is the same model's.
-  assert.ok(ten.endsWith(`</svg><p class="sk-src">Grafy a nočný sneh: model ${cfg.horizons.now.label}.</p>`));
+  // No model line under "Dnes" (step 14b): the chart ends the section.
+  assert.ok(ten.endsWith(`</svg></div></div></div>`));
 
-  // Before the lifts open the night is not over: the same day, the sum named as a forecast, no "now" line.
+  // Before the lifts open the night is not over: the same day, its night's snow a mark at the day's left
+  // edge over the snow row, no "now" line.
   const early = part(at(7));
-  assert.ok(early.includes(`Počas prevádzky: dnes · piatok 15.${NBSP}1.</span> <small>prevádzka`));
-  assert.ok(early.includes(`Nočný sneh hore: od včerajšej záverečnej do dnešného rána <b>+1${NBSP}cm</b> <small>(predpoveď)</small></p>`));
+  assert.ok(heading(at(7)).startsWith("<span>Dnes "));
+  assert.deepEqual(nightMarks(early), [{ cls: "sk-nightmark", x: "34.0", anchor: "start", tip: `Nový sneh hore v noci pred dňom dnes 15.${NBSP}1. (16:00–9:00): 1,4${NBSP}cm, model ${cfg.horizons.now.label}`, text: `v noci +1,4${NBSP}cm` }]);
+  assert.ok(early.split(">Nový sneh hore (cm za hodinu)</text>")[1].split("</g>")[0].includes("sk-nightmark"));
+  assert.match(early.match(/aria-label="([^"]+)"/)![1], new RegExp(`prevádzka 9:00${dash}16:00: v noci pred týmto dňom nový sneh 1,4${NBSP}cm; teplota hore`));
   assert.doesNotMatch(early, /sk-nowl/);
-  // Once the lifts have closed the charts show tomorrow - also on a page that has not been refreshed
-  // yet - and say that it is a forecast; tomorrow is dry here.
+  // Once the lifts have closed the chart shows tomorrow - also on a page that has not been refreshed
+  // yet; tomorrow is dry here.
   const closed = part(at(16));
-  assert.ok(closed.startsWith(` class="sk-sub"><span>Počas prevádzky: zajtra · sobota 16.${NBSP}1.</span> <small>predpoveď · prevádzka 9:00${dash}16:00</small></h4>`));
-  assert.ok(closed.includes(`<p class="sk-night">Nočný sneh hore: do zajtrajšieho rána nenasneží <small>(predpoveď)</small></p>`));
-  // A dry day has no precipitation panel: two charts and one line of text under them.
+  assert.equal(heading(at(16)), `<span>Zajtra <small>16.${NBSP}1.</small></span></h3>`);
+  assert.equal(headsOf(closed)[0].date, addDays(DAY, 1));
+  assert.deepEqual(nightMarks(closed), []);
+  // A dry day has no precipitation row: two charts and one line of text under them.
   assert.doesNotMatch(closed, /sk-nowl|sk-bar/);
-  assert.deepEqual([...closed.matchAll(/<text class="sk-ptitle"[^>]*>([^<]+)</g)].map((m) => m[1]), ["Teplota (°C)", "Vietor hore (km/h)", "Viditeľnosť hore"]);
-  // Tomorrow's row in "Predpoveď" is the second model's: the line under the charts says so.
-  assert.ok(closed.endsWith(`</svg><p class="sk-dry">Zrážky hore počas prevádzky: žiadne</p><p class="sk-src">Grafy a nočný sneh: model ${cfg.horizons.now.label}. Tento deň je v Predpovedi z modelu ${cfg.horizons.short.label}, preto sa jeho čísla môžu líšiť.</p>`));
+  assert.deepEqual(rowsOf(closed), ["Teplota (°C)", "Vietor hore (km/h)", "Viditeľnosť hore"]);
+  assert.ok(closed.endsWith(`</svg></div></div><p class="sk-dry">Zrážky hore počas prevádzky: žiadne</p></div>`));
   assert.match(closed.match(/aria-label="([^"]+)"/)![1], /; bez zrážok; viditeľnosť hore zlá 9:00–16:00$/);
-  assert.ok(part(at(16) - 60_000).includes("Počas prevádzky: dnes"));
+  assert.ok(heading(at(16) - 60_000).startsWith("<span>Dnes "));
   // A snapshot made in the evening starts with tomorrow by itself.
   const evening = weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), precip: t === at(22) ? 5 : t === at(12, addDays(DAY, 1)) ? 0.5 : 0, temp: p === TOP && t >= at(0, addDays(DAY, 1)) ? 2 : tempOf(p) }), fetchedAtMs: at(18) });
   assert.equal(evening.firstDate, addDays(DAY, 1));
   const tomorrow = part(at(18) + 60_000, evening);
-  assert.ok(tomorrow.includes(`Počas prevádzky: zajtra · sobota 16.${NBSP}1.</span> <small>predpoveď · prevádzka`));
-  assert.ok(tomorrow.includes(`Nočný sneh hore: do zajtrajšieho rána <b>+4${NBSP}cm</b> <small>(predpoveď)</small></p>`));
-  // Above the snow limit at the top the hour's bar is rain, in millimetres, in a panel of its own.
+  assert.ok(heading(at(18) + 60_000, evening).startsWith("<span>Zajtra "));
+  // The night ahead: 5 mm at 22:00 at −6 °C, 3.5 cm - its mark over the snow row, which is there for it alone.
+  assert.deepEqual(nightMarks(tomorrow).map((m) => [m.text, m.anchor]), [[`v noci +3,5${NBSP}cm`, "start"]]);
+  // Above the snow limit at the top the hour's bar is rain, in millimetres, in a row of its own; the
+  // head marks the warm top and the rain as the tiles do.
   assert.deepEqual([...tomorrow.matchAll(/<rect class="sk-bar (sk-[a-z]+)"/g)].map((m) => m[1]), ["sk-rain"]);
-  assert.deepEqual([...tomorrow.matchAll(/<text class="sk-ptitle"[^>]*>([^<]+)</g)].map((m) => m[1]), ["Teplota (°C)", "Vietor hore (km/h)", "Dážď hore (mm za hodinu)", "Viditeľnosť hore"]);
+  assert.deepEqual(rowsOf(tomorrow), ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Dážď hore (mm za hodinu)", "Viditeľnosť hore"]);
+  assert.deepEqual(headsOf(tomorrow)[0].over, [[`hore 2${NBSP}°C`, "hore nad nulou"], [`dážď 0,5${NBSP}mm`, "dážď hore"]]);
   assert.match(tomorrow.match(/aria-label="([^"]+)"/)![1], new RegExp(`; dážď hore 0,5${NBSP}mm; viditeľnosť hore zlá 9:00–16:00$`));
   assert.ok(tomorrow.includes(`· dážď 0,5${NBSP}mm · viditeľnosť zlá: hore v oblaku</title>`));
-  // An evening snapshot takes that day from the first model: no note.
-  assert.ok(tomorrow.endsWith(`<p class="sk-src">Grafy a nočný sneh: model ${cfg.horizons.now.label}.</p>`));
-  // The morning after, read from the same snapshot: a look back, no longer a forecast.
-  assert.ok(part(at(10, addDays(DAY, 1)), evening).includes(`<p class="sk-night">Nočný sneh hore: od včerajšej záverečnej <b>+4${NBSP}cm</b></p>`));
+  // The morning after, read from the same snapshot: the night is over, no mark - and no snow row for it.
+  const after = part(at(10, addDays(DAY, 1)), evening);
+  assert.deepEqual(nightMarks(after), []);
+  assert.ok(!rowsOf(after).includes("Nový sneh hore (cm za hodinu)"));
 
-  // Nothing in the night is said as such, a trace as a trace, a missing hour as missing - never as zero.
-  const nightOf = (fill: Fill) => part(at(10), weatherSnapshot({ now: fill })).match(/<p class="sk-night">Nočný sneh hore: (.*?)<\/p>/)![1];
-  assert.equal(nightOf((p, m, t) => ({ ...wetDay(p, m, t), precip: 0 })), "v noci nesnežilo");
-  assert.equal(nightOf((p, m, t) => ({ ...wetDay(p, m, t), precip: t === at(3) ? 0.5 : 0 })), "od včerajšej záverečnej len poprašok");
-  assert.equal(nightOf((p, m, t) => ({ ...wetDay(p, m, t), ...(p === TOP && t === at(2) ? { precip: null } : {}) })), '<span class="sk-none">bez údaja</span>');
-  // A gap in the lift hours breaks the line, and the summary leaves out what it cannot sum.
+  // Before the opening: a night without snow has no mark, a trace has its number, a missing hour a dash - never a zero.
+  const nightOf = (fill: Fill) => nightMarks(part(at(7), weatherSnapshot({ now: fill }))).map((m) => [m.cls, m.text]);
+  assert.deepEqual(nightOf((p, m, t) => ({ ...wetDay(p, m, t), precip: t === at(3) ? 0 : wetDay(p, m, t).precip })), []);
+  assert.deepEqual(nightOf((p, m, t) => ({ ...wetDay(p, m, t), precip: t === at(3) ? 0.5 : wetDay(p, m, t).precip })), [["sk-nightmark", `v noci +0,4${NBSP}cm`]]);
+  assert.deepEqual(nightOf((p, m, t) => ({ ...wetDay(p, m, t), ...(p === TOP && t === at(2) ? { precip: null } : {}) })), [["sk-nightmark sk-v-none", "v noci –"]]);
+  // A gap in the lift hours breaks the line, and the label and the head leave out what they cannot sum.
   const gap = part(at(10), weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), ...(p === TOP && t === at(12) ? { temp: null, precip: null } : {}) }) }));
   assert.equal(gap.match(/<path class="sk-line sk-top" d="([^"]+)"/)![1].split("M").length - 1, 2);
   assert.doesNotMatch(gap.match(/aria-label="([^"]+)"/)![1], /zrážk/);
-  // A resort with hours of its own: its axis, its label, its night; the others keep the shared hours.
+  assert.deepEqual(headsOf(gap)[0].lines.slice(1, 3), ["hore –", "nový sneh –"]);
+  // A resort with hours of its own: its axis, its label, its day; the others keep the shared hours.
   const own = { ...snap, config: { ...cfg, resorts: cfg.resorts.map((r, i) => (i === 0 ? { ...r, liftHours: { open: 8.5, close: 16.5 } } : r)) } };
-  assert.ok(part(at(10), own).includes(`<small>prevádzka 8:30${dash}16:30</small>`));
-  assert.ok(part(at(10), own, 1).includes(`<small>prevádzka 9:00${dash}16:00</small>`));
-  assert.ok(part(at(16) + 20 * 60_000, own).includes("Počas prevádzky: dnes"));
-  assert.ok(part(at(16) + 20 * 60_000, own, 1).includes("Počas prevádzky: zajtra"));
+  assert.match(part(at(10), own).match(/aria-label="([^"]+)"/)![1], new RegExp(`prevádzka 8:30${dash}16:30:`));
+  assert.match(part(at(10), own, 1).match(/aria-label="([^"]+)"/)![1], new RegExp(`prevádzka 9:00${dash}16:00:`));
+  assert.ok(heading(at(16) + 20 * 60_000, own).startsWith("<span>Dnes "));
+  assert.ok(heading(at(16) + 20 * 60_000, own, 1).startsWith("<span>Zajtra "));
   // A snapshot without the lines (an older one) says so instead of drawing empty charts.
   const bare = { ...snap, horizons: { ...snap.horizons, now: { ...snap.horizons.now, resorts: snap.horizons.now.resorts.map((r) => ({ ...r, liftHourly: undefined })) } } };
   assert.ok(part(at(10), bare).includes("Hodinové hodnoty na čas prevádzky nie sú k dispozícii."));
 });
 
-test("stránka, počas prevádzky: priemerný vietor je čiara, nárazy pás nad ňou, nad 40 km/h jantárový a nad 60 km/h oranžový; sneh a dážď v jeden deň majú legendu", () => {
+test("stránka, počas prevádzky: priemerný vietor je čiara, nárazy pás nad ňou, nad 40 km/h jantárový a nad 60 km/h oranžový; v legende len hore a dole", () => {
   const render = clientRender();
   // At the top: gusts 30 at 9:00 up to 70 at noon, none at 15:00, 20 at 16:00 - the mean wind at the
   // station's height is 31 all day. Snow from 10:00 to 12:00, rain at 13:00 and 14:00 (+2 °C); the
@@ -1642,7 +1724,8 @@ test("stránka, počas prevádzky: priemerný vietor je čiara, nárazy pás nad
     ...(p === TOP && t >= at(9) && t <= at(16) ? { gust: gusts[hourOf(t)] } : {}),
   });
   const snap = weatherSnapshot({ now: stormy });
-  const part = weatherPart(resortHtml(render.renderSki(snap, at(10) + 20 * 60_000))).split("<h4")[1];
+  const block = resortHtml(render.renderSki(snap, at(10) + 20 * 60_000));
+  const part = viewOf(block, 1);
   // One path per zone of the band between the mean wind and the gusts, under the limits' dashed lines.
   const zones = [...part.matchAll(/<path class="sk-band (sk-[a-z0-9]+)" d="([^"]+)"/g)].map((m) => [m[1], m[2]]);
   assert.deepEqual(zones.map((z) => z[0]), ["sk-gust", "sk-warn1", "sk-warn2"]);
@@ -1664,33 +1747,182 @@ test("stránka, počas prevádzky: priemerný vietor je čiara, nárazy pás nad
   const lines = [...part.matchAll(/<path class="sk-line (sk-[a-z]+)" d="([^"]+)"/g)].map((m) => [m[1], m[2].split("M").length - 1]);
   assert.deepEqual(lines.slice(2), [["sk-gust", 2], ["sk-mean", 1]]);
   // The zones lie under the limits' lines.
-  assert.ok(part.indexOf('class="sk-band sk-warn2"') < part.indexOf('<line class="sk-ref" x1="34" x2="318" y1="30.8"'));
+  assert.ok(part.indexOf('class="sk-band sk-warn2"') < part.indexOf('<line class="sk-ref" x1="34.0" x2="318.0" y1="30.8"'));
   // In words: the hours over each limit, with what it means.
   const label = part.match(/aria-label="([^"]+)"/)![1];
   assert.ok(label.includes(`; nárazy do 70${NBSP}km/h, nad 40${NBSP}km/h (veterno) 10:00–13:00, nad 60${NBSP}km/h (lanovky môžu stáť) 11:00–12:00; nový sneh hore 2,1${NBSP}cm; dážď hore 2${NBSP}mm;`), label);
-  // Snow and rain on one day: both panels, and their colours named in the legend.
-  assert.deepEqual([...part.matchAll(/<text class="sk-ptitle"[^>]*>([^<]+)</g)].map((m) => m[1]), ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Dážď hore (mm za hodinu)", "Viditeľnosť hore"]);
-  assert.ok(part.includes(`<span><i class="sk-base"></i>dole 1017${NBSP}m</span><span><i class="sk-snowkey"></i>nový sneh</span><span><i class="sk-rainkey"></i>dážď</span></p>`));
+  // Snow and rain on one day: both rows, each named by its title; the legend names only the stations (step 14).
+  assert.deepEqual(rowsOf(part), ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Dážď hore (mm za hodinu)", "Viditeľnosť hore"]);
+  assert.ok(part.includes(`<p class="sk-legend"><span><i class="sk-top"></i>hore 2043${NBSP}m</span><span><i class="sk-base"></i>dole 1017${NBSP}m</span></p>`));
+  assert.doesNotMatch(block, /sk-snowkey|sk-rainkey/);
   assert.deepEqual([...part.matchAll(/<rect class="sk-bar (sk-[a-z]+)"/g)].map((m) => m[1]), ["sk-snow", "sk-snow", "sk-snow", "sk-rain", "sk-rain"]);
+  // The head marks the warm top and the rain; the hour without a gust leaves the day's strongest gust
+  // unknown - a dash, not the 70 of the hours that have one.
+  assert.deepEqual(headsOf(part)[0].over, [[`hore −2 až 2${NBSP}°C`, "hore nad nulou"], [`dážď 2${NBSP}mm`, "dážď hore"]]);
+  assert.ok(headsOf(part)[0].lines.includes("nárazy –"));
+  const whole = headsOf(viewOf(resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...stormy(p, m, t), ...(p === TOP && t === at(15) ? { gust: 40 } : {}) }) }), at(10))), 1))[0];
+  assert.deepEqual(whole.over.at(-1), [`nárazy do 70${NBSP}km/h`, `nad 60${NBSP}km/h: lanovky môžu stáť`]);
   // Rain at the base and snow at the top in "now": the base is marked above 0 °C, the sky names both.
-  const now = weatherPart(resortHtml(render.renderSki(snap, at(10) + 20 * 60_000))).split("<h4")[0];
-  assert.match(now, /<div class="sk-warm"><dt>Dole/);
+  const now = weatherPart(block);
+  assert.ok(overOf(now, "Dole"));
   assert.ok(now.includes(`<small>0,7${NBSP}cm snehu za hodinu · dole dážď</small>`), now);
   // A day whose gusts stay under the mean wind and the first limit: no zone at all, nothing amber.
-  assert.doesNotMatch(weatherPart(resortHtml(render.renderSki(weatherSnapshot({ now: wetDay }), at(10)))).split("<h4")[1], /sk-band/);
+  assert.doesNotMatch(viewOf(resortHtml(render.renderSki(weatherSnapshot({ now: wetDay }), at(10))), 1), /sk-band/);
 });
 
-test("stránka, hodinový priebeh na päť dní: farby grafov počas prevádzky – sneh svetlejšou modrou, nárazy nad hranicami jantárové a oranžové", () => {
-  const short: Fill = (p, _m, t) => (p === TOP && t === at(11) ? { gust: 50, precip: 1 } : p === TOP && t === at(12) ? { gust: 65 } : {});
-  const html = resortHtml(clientRender().renderSki(weatherSnapshot({ now: wetDay, short }), at(10))).split('<details class="sk-hourly">')[1];
-  assert.deepEqual([...html.matchAll(/<rect class="sk-bar (sk-[a-z]+)"/g)].map((m) => m[1]), ["sk-snow"]);
-  // Only the gusts here: the part over a limit filled from the limit up, no band below it.
-  assert.deepEqual([...html.matchAll(/<path class="sk-band (sk-[a-z0-9]+)"/g)].map((m) => m[1]), ["sk-warn1", "sk-warn2"]);
-  assert.deepEqual([...html.matchAll(/<text class="sk-reflabel"[^>]*>([^<]+)</g)].map((m) => m[1]), ["0 °C", "40 veterno", "60 lanovky môžu stáť"]);
-  assert.match(html, new RegExp(`aria-label="Hodinový priebeh na ${cfg.resorts[0].name}: teplota hore a dole, sneh hore a nárazy vetra; nárazy nad 40${NBSP}km/h \\(veterno\\): 2${NBSP}h, nad 60${NBSP}km/h \\(lanovky môžu stáť\\): 1${NBSP}h"`));
-  // A calm five days: no fill and nothing to say about the limits.
-  const calm = resortHtml(clientRender().renderSki(weatherSnapshot({ now: wetDay }), at(10))).split('<details class="sk-hourly">')[1];
-  assert.doesNotMatch(calm, /sk-band|veterno\)/);
+/** IFS days that differ from ICON-D2's: on the third day the top from −8 to −3 °C, 1 mm of snow at
+ * 11:00, a gust of 65 km/h at noon and 1 mm more at 20:00 (the night's snow); on the fourth +2 °C at the
+ * top with 2 mm of rain at 13:00 and a gust of 45; the base at +1 °C; the mean wind from 10 m, 20 km/h. */
+const D2 = addDays(DAY, 2);
+const D3 = addDays(DAY, 3);
+const D4 = addDays(DAY, 4);
+const outlook: Fill = (p, _m, t) => ({
+  temp: p === BASE ? 1 : t === at(13, D2) ? -3 : t >= at(0, D3) && t < at(0, D4) ? 2 : -8,
+  precip: p === TOP && (t === at(11, D2) || t === at(20, D2)) ? 1 : p === TOP && t === at(13, D3) ? 2 : 0,
+  gust: p === TOP && t === at(12, D2) ? 65 : p === TOP && t === at(12, D3) ? 45 : 10,
+  wind: 20,
+  sky: 50,
+});
+
+test("predpoveď: dni po dni grafu Dnes vedľa seba na čas prevádzky so spoločnou stupnicou v riadku, noci sa nekreslia; hodinové dni, kým ICON-D2 pokrýva celý deň, potom súhrny z IFS – hranica podľa dát; pod každým riadkom časová os s dňami", () => {
+  const render = clientRender();
+  const snap = weatherSnapshot({ now: wetDay, short: outlook });
+  const view = (n: number, nowMs = at(10) + 20 * 60_000, s: unknown = snap, width?: number) => viewOf(resortHtml(render.renderSki(s, nowMs, { width })), n);
+  // From the day after "Dnes" (step 14b): ICON-D2 holds tomorrow whole, that is hourly, the rest summaries;
+  // five days reach the day after IFS's fifth.
+  assert.deepEqual(daysOf(view(3)), ["H:16", "S:17", "S:18"]);
+  assert.deepEqual(daysOf(view(5)), ["H:16", "S:17", "S:18", "S:19", "S:20"]);
+  // After the close "Dnes" is tomorrow and the forecast starts the day after - also on the page that has
+  // not been refreshed; the snapshot's lines reach four of those five days, so the view shows four.
+  assert.deepEqual(daysOf(view(3, at(16))), ["S:17", "S:18", "S:19"]);
+  assert.deepEqual(daysOf(view(5, at(16))), ["S:17", "S:18", "S:19", "S:20"]);
+  // Where the fine model ends comes from the data: a missing hour tomorrow makes tomorrow a summary,
+  // and every day after a summary is one too.
+  const holed = weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), ...(p === TOP && t === at(12, addDays(DAY, 1)) ? { temp: null } : {}) }), short: outlook });
+  assert.deepEqual(daysOf(view(3, at(10), holed)), ["S:16", "S:17", "S:18"]);
+  // The source line names both models and which days come from which.
+  assert.ok(view(5).includes(`<p class="sk-src">Hodinové dni (zajtra 16.${NBSP}1.): model ${cfg.horizons.now.label}. Súhrny (nedeľa 17.${NBSP}1., pondelok 18.${NBSP}1., utorok 19.${NBSP}1., streda 20.${NBSP}1.): model ${cfg.horizons.short.label} – menej presný výhľad. Nočný sneh je z modelu nasledujúceho dňa.</p>`));
+
+  // No heads over the days (step 14b): like a meteogram every row has the time axis under it - the
+  // hours, and the days' names, a summary's "výhľad" where an hourly day has its hours.
+  const three = view(3);
+  assert.doesNotMatch(three, /sk-dheads|sk-dh"/);
+  const rows = rowsOf(three);
+  assert.deepEqual(rows, ["Teplota (°C)", "Vietor hore (km/h)", "Nový sneh hore (cm za hodinu)", "Dážď hore (mm za hodinu)", "Viditeľnosť hore"]);
+  const names = [...three.matchAll(/<text class="sk-daytick" x="[\d.]+" y="9" text-anchor="middle">([^<]+)<\/text>/g)].map((m) => m[1]);
+  assert.deepEqual(names, rows.flatMap(() => [`Zajtra 16.${NBSP}1.`, `Ne 17.${NBSP}1.`, `Po 18.${NBSP}1.`]));
+  assert.equal([...three.matchAll(/<text class="sk-sumtag" x="[\d.]+" y="-2" text-anchor="middle">výhľad<\/text>/g)].length, 2 * rows.length);
+  // Each axis lies under its row: the row's plot, then the axis in a group of its own.
+  const groups = [...three.matchAll(/<g transform="translate\(0,([\d.]+)\)">(.*?)<\/g>(?=<g transform|<text class="sk-nowlabel"|<rect class="sk-hit"|<\/svg>)/g)].map((m) => (m[2].startsWith('<text class="sk-ptitle"') ? "row" : m[2].includes("sk-daytick") ? "axis" : "?"));
+  assert.deepEqual(groups, rows.flatMap(() => ["row", "axis"]));
+  // A wide hourly day has its hours every two, the close last; a narrow one only the opening and the close.
+  const hoursOf = (v: string) => [...v.matchAll(/<text class="sk-tick" x="[\d.]+" y="-2" text-anchor="(?:start|middle|end)">(\d+:00)</g)].map((m) => m[1]);
+  assert.deepEqual(hoursOf(three), rows.flatMap(() => ["9:00", "11:00", "13:00", "16:00"]));
+  const five = view(5);
+  assert.deepEqual(hoursOf(five).slice(0, 2), ["9:00", "16:00"]);
+  assert.equal(hoursOf(five).length, 2 * rowsOf(five).length);
+  // A summary column (64 units on a phone) takes the short name of its day.
+  assert.ok(five.includes(`>Ut 19.${NBSP}1.</text>`));
+
+  // One panel per hourly day: its lines start at the opening and end at the close - no night between.
+  const tops = three.match(/<path class="sk-line sk-top" d="([^"]+)"/)![1].split("M").slice(1);
+  assert.equal(tops.length, 1);
+  assert.equal(tops[0].split("L").length, 8, "8 hodín 9:00–16:00");
+  // One axis per row on the left for all days (the same scale), and the limits run through every day.
+  const temp = three.split(">Teplota (°C)</text>")[1].split("</g>")[0];
+  const ticks = [...temp.matchAll(/<text class="sk-tick" x="30" [^>]*>([^<]+)</g)].map((m) => m[1]);
+  assert.equal(new Set(ticks).size, ticks.length);
+  assert.equal([...temp.matchAll(/<line class="sk-ref sk-zero"/g)].length, 3);
+  const wind = three.split(">Vietor hore (km/h)</text>")[1].split("</g>")[0];
+  assert.equal([...wind.matchAll(/<line class="sk-ref" x1="([\d.]+)" x2="([\d.]+)"/g)].filter((m) => Number(m[2]) - Number(m[1]) > 10).length, 2 * 3);
+  // A summary column is narrower than an hourly day, behind it a muted plate in every row but the strip.
+  const plates = [...three.matchAll(/<rect class="sk-sumbg" x="([\d.]+)" y="\d+" width="([\d.]+)"/g)];
+  assert.equal(plates.length, 2 * 4);
+  const hourlyWidth = Number(three.match(/<rect class="sk-vspan sk-v-poor" x="[\d.]+" y="16" width="([\d.]+)"/)![1]);
+  assert.ok(Number(plates[0][2]) < hourlyWidth, `${plates[0][2]} < ${hourlyWidth}`);
+  // Three days fit a phone, the hourly one wide enough for the strip's words; five scroll inside the
+  // chart, not the page, their narrow hourly day without words - its spans keep their names when pointed at.
+  assert.match(three, /<div class="sk-plot" style="width:360px">/);
+  assert.match(three, /class="sk-vword/);
+  assert.match(five, /<div class="sk-scroll"><div class="sk-plot sk-wide" style="width:\d+px">/);
+  assert.doesNotMatch(five, /sk-vword/);
+  assert.ok(five.includes(`<title>Viditeľnosť hore zajtra 16.${NBSP}1. 9:00–16:00: zlá · hore v oblaku</title>`));
+  // Wide (1000 px): five days fit, the hourly day has every hour, the full names fit; "Dnes" stops at 640 px.
+  const wide = view(5, at(10) + 20 * 60_000, snap, 1000);
+  assert.match(wide, /<div class="sk-plot" style="width:1000px">/);
+  assert.deepEqual(hoursOf(wide).slice(0, 8), ["9:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00"]);
+  assert.ok(wide.includes(`>Utorok 19.${NBSP}1.</text>`));
+  assert.equal([...wide.matchAll(/class="sk-vword/g)].length, 1);
+  assert.match(view(1, at(10), snap, 1000), /<div class="sk-plot" style="width:640px">/);
+  assert.match(view(3, at(10), snap, 1000), /<div class="sk-plot" style="width:1000px">/);
+
+  // The night's snow between two days: a mark over the snow row, from the close to the opening, from the
+  // following day's model; none for a night without snow (tonight, before the first day, here).
+  const marks = [...five.matchAll(/<text class="sk-nightmark"[^>]*><title>([^<]+)<\/title>([^<]+)<\/text>/g)].map((m) => [m[2], m[1]]);
+  assert.deepEqual(marks, [[`v noci +0,7${NBSP}cm`, `Nový sneh hore v noci pred dňom pondelok 18.${NBSP}1. (16:00–9:00): 0,7${NBSP}cm, model ${cfg.horizons.short.label}`]]);
+  assert.ok(nightSnow(liftHourlyOf(snap, 0, "short"), D3, cfg.resorts[0], cfg).cm === 0.7);
+  assert.match(five.match(/aria-label="([^"]+)"/)![1], new RegExp(`^${cfg.resorts[0].name}, predpoveď na 5 dní, prevádzka 9:00${NBSP}–${NBSP}16:00\\. Zajtra 16\\.${NBSP}1\\.: teplota hore`));
+  assert.match(five.match(/aria-label="([^"]+)"/)![1], new RegExp(`Pondelok 18\\.${NBSP}1\\. \\(výhľad, súhrn z modelu ${cfg.horizons.short.label}\\): v noci pred týmto dňom nový sneh 0,7${NBSP}cm; teplota hore 2${NBSP}°C`));
+  // Tonight's snow - which "Dnes" no longer says in a line - opens the forecast at its first day's left edge.
+  const snowyNight = weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), precip: t === at(3, addDays(DAY, 1)) ? 2 : wetDay(p, m, t).precip }), short: outlook });
+  const first = [...view(3, at(10), snowyNight).matchAll(/<text class="sk-nightmark" x="([\d.]+)" y="\d+" text-anchor="([a-z]+)"><title>([^<]+)<\/title>([^<]+)<\/text>/g)].map((m) => [m[1], m[2], m[4]]);
+  assert.deepEqual(first[0], ["34.0", "start", `v noci +1,4${NBSP}cm`]);
+  assert.match(view(3, at(10), snowyNight).match(/aria-label="([^"]+)"/)![1], new RegExp(`Zajtra 16\\.${NBSP}1\\.: v noci pred týmto dňom nový sneh 1,4${NBSP}cm; teplota hore`));
+  // "Dnes" read after the opening looks back on no night.
+  assert.doesNotMatch(view(1), /sk-nightmark|sk-night"/);
+  // Snow every night, four summary days after the close on a 320 px phone (266 px of chart): the
+  // summary columns keep their least width and the chart scrolls; each word keeps clear of the one
+  // before it (a letter about 5.6 units), the longer words where there is room.
+  const nightly = weatherSnapshot({ now: wetDay, short: (p, m, t) => ({ ...outlook(p, m, t), ...(p === TOP && [2, 3, 4, 5].some((k) => t === at(3, addDays(DAY, k))) ? { precip: 3 } : {}) }) });
+  assert.deepEqual(daysOf(view(5, at(16), nightly, 266)), ["S:17", "S:18", "S:19", "S:20"]);
+  assert.match(view(5, at(16), nightly, 266), /<div class="sk-plot sk-wide" style="width:\d+px">/);
+  const narrow = [...view(5, at(16), nightly, 266).matchAll(/<text class="sk-nightmark" x="([\d.]+)" y="\d+" text-anchor="([a-z]+)"><title>[^<]+<\/title>([^<]+)<\/text>/g)].map((m) => {
+    const w = m[3].length * 5.6;
+    const x = Number(m[1]);
+    return m[2] === "start" ? [x, x + w] : [x - w / 2, x + w / 2];
+  });
+  assert.equal(narrow.length, 4);
+  narrow.slice(1).forEach(([l], i) => assert.ok(l >= narrow[i][1], `${l} < ${narrow[i][1]}`));
+});
+
+test("súhrnné dni: rovnaké hranice a farby ako hodinové – teplota pásikom hore a dole s číslami, vietor stĺpcom po najsilnejší náraz, sneh a dážď stĺpcom so súčtom; viditeľnosť nie", () => {
+  const snap = weatherSnapshot({ now: wetDay, short: outlook });
+  const five = viewOf(resortHtml(clientRender().renderSki(snap, at(10) + 20 * 60_000, { chart: 5 })), 5);
+  // No heads (step 14b): a summary day's numbers are in its marks and its tooltip; they are the day's lift
+  // hours in IFS's lines.
+  assert.deepEqual(headsOf(five), []);
+  const d = liftDay(liftHourlyOf(snap, 0, "short"), D2, cfg.resorts[0], cfg);
+  assert.deepEqual([d.topTemp, d.baseTemp, d.windKmh, d.gustKmh, d.snowCm, d.rainMm, d.sunHours, d.sky], [{ min: -8, max: -3 }, { min: 1, max: 1 }, 20, 65, 0.7, 0, 7, "partly"]);
+  const sums = five.split('<g class="sk-sum">').slice(1).map((g) => g.split("</g>")[0]);
+  // Per row and summary day: temperature, wind, snow and rain (empty when dry) - 4 rows × 4 days.
+  assert.equal(sums.length, 4 * 4);
+  const [t2, t3] = [sums[0], sums[1]];
+  // Temperature: one bar at the top (blue) and one at the base (plum), the range's ends as numbers - one
+  // number when the range is one value.
+  assert.deepEqual([...t2.matchAll(/<rect class="sk-sbar (sk-[a-z]+)"/g)].map((m) => m[1]), ["sk-top", "sk-base"]);
+  assert.deepEqual([...t2.matchAll(/<text class="sk-snum"[^>]*>([^<]+)</g)].map((m) => m[1]), ["−3", "−8", "1"]);
+  assert.deepEqual([...t3.matchAll(/<text class="sk-snum"[^>]*>([^<]+)</g)].map((m) => m[1]), ["2", "1"]);
+  // Wind: the mean wind's column up to 20, the gusts' part over it in the hourly band's colours - amber
+  // over 40, orange over 60 - and the gust as a number.
+  const [w2, w3, w4] = [sums[4], sums[5], sums[6]];
+  assert.deepEqual([...w2.matchAll(/class="(sk-sbar sk-mean|sk-band sk-[a-z0-9]+)"/g)].map((m) => m[1]), ["sk-sbar sk-mean", "sk-band sk-gust", "sk-band sk-warn1", "sk-band sk-warn2"]);
+  assert.deepEqual([...w3.matchAll(/class="sk-band (sk-[a-z0-9]+)"/g)].map((m) => m[1]), ["sk-gust", "sk-warn1"]);
+  assert.deepEqual([...w4.matchAll(/class="sk-band (sk-[a-z0-9]+)"/g)].map((m) => m[1]), []);
+  assert.deepEqual([w2, w3, w4].map((w) => w.match(/<text class="sk-snum"[^>]*>([^<]+)</)![1]), ["65", "45", "10"]);
+  // The band's limits are the hourly days' limits: the warn zones start at the same heights as the dashed lines.
+  const y40 = five.match(/<line class="sk-ref" x1="34\.0" x2="[\d.]+" y1="([\d.]+)"/)![1];
+  assert.match(w2, new RegExp(`<path class="sk-band sk-warn1" d="M[\\d.]+,[\\d.]+L[\\d.]+,[\\d.]+L[\\d.]+,${y40.replace(".", "\\.")}`));
+  // Snow and rain: one column per day, its height the mean per lift hour (the row's unit), its total as the number.
+  const [s2, s3] = [sums[8], sums[9]];
+  assert.match(s2, new RegExp(`<rect class="sk-bar sk-snow"[^>]*/><text class="sk-snum"[^>]*>0,7${NBSP}cm</text>`));
+  assert.equal(s3, "");
+  const [r2, r3] = [sums[12], sums[13]];
+  assert.equal(r2, "");
+  assert.match(r3, new RegExp(`<rect class="sk-bar sk-rain"[^>]*/><text class="sk-snum"[^>]*>2${NBSP}mm</text>`));
+  // No visibility for a summary day: the strip covers the hourly day only.
+  assert.equal([...five.matchAll(/<rect class="sk-vspan sk-v-[a-z]+" x="[\d.]+" y="16"/g)].length, 1);
+  // Each summary column names its day when pointed at.
+  assert.ok(five.includes(`<title>nedeľa 17.${NBSP}1. · výhľad, súhrn prevádzky z modelu ${cfg.horizons.short.label}: teplota hore −8 až −3${NBSP}°C, dole 1${NBSP}°C · vietor hore do 20${NBSP}km/h, nárazy do 65${NBSP}km/h (lanovky môžu stáť) · nový sneh 0,7${NBSP}cm · slnko 7${NBSP}h</title>`));
 });
 
 test("pásik viditeľnosti: po hodinách podľa pravidla dlaždice, rovnaký výsledok ako dlaždica; slovo v úseku, kde sa zmestí, inak pomenované odtiene; chýbajúca hodina je prázdna", () => {
@@ -1714,7 +1946,7 @@ test("pásik viditeľnosti: po hodinách podľa pravidla dlaždice, rovnaký vý
       assert.deepEqual(strip, visibilityAt(e.current, i, cfg), new Date(t).toISOString());
     });
   }
-  const part = weatherPart(resortHtml(render.renderSki(snap, at(10) + 20 * 60_000))).split("<h4")[1];
+  const part = viewOf(resortHtml(render.renderSki(snap, at(10) + 20 * 60_000)), 1);
   const spans = [...part.matchAll(/<rect class="sk-vspan (sk-v-[a-z]+)" x="([\d.]+)" y="16" width="([\d.]+)"/g)].map((m) => [m[1], m[2], m[3]]);
   // 9:00 (from the opening), 10:00 missing, 11:00 good, 12:00 haze, 13:00 good, 14-15 fog, 16:00 good (to the closing);
   // 2 apart where two meet.
@@ -1758,90 +1990,41 @@ test("pásik viditeľnosti: po hodinách podľa pravidla dlaždice, rovnaký vý
   assert.equal([...strip.matchAll(/<rect class="sk-vplate (sk-v-[a-z]+)"/g)].length, 3);
   // All named: no shades in the title row.
   const far = weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), precip: 0, levels: clear }), short: () => ({ vis: 24_000 }) });
-  const farPart = weatherPart(resortHtml(render.renderSki(far, at(10)))).split("<h4")[1];
+  const farPart = viewOf(resortHtml(render.renderSki(far, at(10))), 1);
   assert.match(farPart, /<text class="sk-vword sk-v-good" x="176\.0" y="\d+" text-anchor="middle">dobrá<\/text>/);
   assert.doesNotMatch(farPart, /y="3" width="10"/);
   // "Now" at 12:30 crosses the word in the middle: its plate (5 letters) covers the line there.
-  const across = weatherPart(resortHtml(render.renderSki(far, at(12) + 30 * 60_000))).split("<h4")[1].split(">Viditeľnosť hore</text>")[1];
+  const across = viewOf(resortHtml(render.renderSki(far, at(12) + 30 * 60_000)), 1).split(">Viditeľnosť hore</text>")[1];
   assert.match(across, /<line class="sk-nowline" x1="176\.0" x2="176\.0" y1="16" y2="34"\/><rect class="sk-vplate sk-v-good" x="161\.0" y="19" width="30\.0" height="12" rx="2"\/><text class="sk-vword sk-v-good" x="176\.0"/);
   // An older snapshot without the lines' cloud and metres: empty, never "dobrá".
   const older = { ...far, horizons: { ...far.horizons, now: { ...far.horizons.now, resorts: far.horizons.now.resorts.map((r) => ({ ...r, liftHourly: { ...(r as unknown as { liftHourly: LiftHourly }).liftHourly, topInCloud: undefined, visibilityM: undefined } })) } } };
-  const olderPart = weatherPart(resortHtml(render.renderSki(older, at(10)))).split("<h4")[1];
+  const olderPart = viewOf(resortHtml(render.renderSki(older, at(10))), 1);
   assert.deepEqual([...olderPart.matchAll(/<rect class="sk-vspan (sk-v-[a-z]+)" x="[\d.]+" y="16"/g)].map((m) => m[1]), ["sk-v-none"]);
   assert.match(olderPart, />bez údaja<\/text>/);
   // Without the visibility in the config there is no strip.
   const off = { ...far, config: { ...cfg, weather: { ...cfg.weather, visibility: undefined } } };
-  assert.doesNotMatch(weatherPart(resortHtml(render.renderSki(off, at(10)))).split("<h4")[1], /Viditeľnosť hore|sk-vspan|viditeľnosť/);
+  for (const n of [1, 3, 5]) assert.doesNotMatch(viewOf(resortHtml(render.renderSki(off, at(10))), n), /Viditeľnosť hore|sk-vspan|viditeľnosť/);
 });
 
-test("stránka, hodinový priebeh na päť dní: noc je na osi zúžená, prevádzka má väčšinu šírky dňa, hranice dní ostávajú", () => {
-  const html = resortHtml(clientRender().renderSki(weatherSnapshot({ now: wetDay }), at(10))).split('<details class="sk-hourly">')[1];
-  const days = cfg.horizons.short.days;
-  const dayWidth = 318 / days;
-  // 7 lift hours four times as wide as the 17 others: 28 of 45 parts of every day.
-  const bands = [...html.matchAll(/<rect class="sk-lift" x="([\d.]+)" y="\d+" width="([\d.]+)"/g)].map((m) => [Number(m[1]), Number(m[2])]);
-  assert.equal(bands.length, 3 * days);
-  assert.ok(Math.abs(bands[0][1] - (dayWidth * 28) / 45) < 0.06, String(bands[0][1]));
-  assert.ok(Math.abs(bands[0][0] - (34 + (dayWidth * 9) / 45)) < 0.06, String(bands[0][0]));
-  assert.ok(bands[0][1] > dayWidth / 2);
-  // Midnights stay where the days meet: every day is as wide as the others.
-  const lines = [...html.matchAll(/<line class="sk-dayline" x1="([\d.]+)"/g)].slice(0, days - 1).map((m) => Number(m[1]));
-  lines.forEach((x, i) => assert.ok(Math.abs(x - (34 + dayWidth * (i + 1))) < 0.06, String(x)));
-  assert.match(html, new RegExp(`<i class="sk-liftkey"></i>prevádzka lanoviek 9:00${NBSP}–${NBSP}16:00</span><span>noc je na osi zúžená</span>`));
-  assert.equal([...html.matchAll(/<text class="sk-tick"[^>]*text-anchor="middle">[^<]+ \d+\. \d+\.<\/text>/g)].length, days);
-});
-
-test("stránka, dni: prvý deň z ICON-D2, ďalšie z IFS; v bunke obloha, teplota, vietor, nový sneh, zrážky cez deň a pokrývka", () => {
+test("stránka, prašan: značka so šancou nad grafom Dnes a pod menom strediska, malá šanca len číslom, suchý deň bez zmienky; staré dáta a sezóna", () => {
   const render = clientRender();
-  // IFS is colder and dry, so its numbers cannot be mistaken for ICON-D2's.
-  const short: Fill = (p) => ({ temp: tempOf(p) - 10, wind: 8, sky: 10, depth: 0.3 });
-  const block = resortHtml(render.renderSki(weatherSnapshot({ now: wetDay, short }), at(10)));
-  const days = dayBlocks(block);
-  assert.equal(days.length, cfg.horizons.short.days);
-  assert.match(days[0], /<span class="sk-dayname">dnes · piatok 15\. 1\.<\/span>/);
-  assert.match(days[1], /<span class="sk-dayname">zajtra · sobota 16\. 1\.<\/span>/);
-  assert.match(days[2], /<span class="sk-dayname">nedeľa 17\. 1\.<\/span>/);
-  assert.match(days[0], /<span class="sk-daymeta">nárazy do 10 km\/h · slnko 7 h<\/span>/);
-  const cells = (day: string) => day.split("<td>").slice(1).map((c) => c.split("</td>")[0]);
-  const [base, mid, top] = cells(days[0]);
-  assert.match(base, /prší<\/span><span class="sk-temp">3 °C<\/span><small>vietor 10 km\/h<\/small><small><b>nový sneh 0 cm<\/b><\/small><small>dážď 3 mm<\/small><small>pokrývka 5 cm<\/small>$/);
-  assert.match(mid, /sneží<\/span><span class="sk-temp">−1 °C<\/span><small>vietor 17 km\/h<\/small><small><b>nový sneh 1 cm<\/b><\/small><small>cez deň \+2,1 cm<\/small><small>pokrývka 20 cm<\/small>$/);
-  assert.match(top, /sneží<\/span><span class="sk-temp">−6 °C<\/span><small>vietor 31 km\/h<\/small>/);
-  // From the second day on IFS: ten degrees colder, clear, its wind from 10 m (no level answer here),
-  // and the depth ICON-D2's level plus IFS's own change (none).
-  const [, , top1] = cells(days[1]);
-  assert.match(top1, /jasno<\/span><span class="sk-temp">−16 °C<\/span><small>vietor 8 km\/h<\/small><small><b>nový sneh 0 cm<\/b><\/small><small>pokrývka 50 cm<\/small>$/);
-  assert.doesNotMatch(days[0], /−16/);
-  for (const d of days.slice(1)) assert.doesNotMatch(d, /−6 °C/);
-  // A range when the temperature moves, a dash when an hour of it is missing; the rest of the cell stays.
-  const moving = resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), temp: t === at(12) ? -2 : -6 }) }), at(10)));
-  assert.match(dayBlocks(moving)[0], /<span class="sk-temp">−6 až −2 °C<\/span>/);
-  const gap = resortHtml(render.renderSki(weatherSnapshot({ now: (p, m, t) => ({ ...wetDay(p, m, t), ...(p === TOP && t === at(12) ? { temp: null } : {}) }) }), at(10)));
-  const gapTop = cells(dayBlocks(gap)[0])[2];
-  assert.match(gapTop, /^<span class="sk-none">–<\/span><span class="sk-temp">–<\/span><small>vietor 31 km\/h<\/small>/);
-  // A day the model does not reach at all is named as missing, not drawn as zeros.
-  const beyond = resortHtml(render.renderSki(weatherSnapshot({ short: (_p, _m, t) => (t > at(9, addDays(DAY, 3)) ? { temp: null, precip: null } : {}) }), at(10)));
-  assert.equal([...dayBlocks(beyond)[4].matchAll(/Nedostatok dát/g)].length, 3);
-  assert.doesNotMatch(dayBlocks(beyond)[2], /Nedostatok dát/);
-});
-
-test("stránka, prašan: značka so šancou pri dni a nad tabuľkami, malá šanca len číslom, suchý deň bez zmienky; staré dáta a sezóna", () => {
-  const render = clientRender();
+  const headOf = (html: string, date = DAY) => headsOf(viewOf(resortHtml(html), 1)).find((h) => h.date === date)!;
   // 20 mm at -5 °C at 03:00: 14 cm in the powder window, dry snow.
-  const powder = resortHtml(render.renderSki(snapshotFor((p, _m, t) => (p === TOP && t === at(3) ? { precip: 20 } : {})), at(10)));
-  assert.match(powder, /<p class="sk-flag"><b class="sk-alert">POWDER ALERT<\/b> dnes · piatok 15\. 1\.: prašan do rána \d+ % – okolo \d+, až \d+ cm, suchý<\/p>/);
-  assert.match(dayBlocks(powder)[0], /<span class="sk-powder"><b class="sk-alert">POWDER ALERT<\/b> <span>prašan do rána \d+ %<\/span><\/span>/);
-  assert.match(dayBlocks(powder)[0], /<b>nový sneh 14 cm<\/b>/);
+  const powder = render.renderSki(snapshotFor((p, _m, t) => (p === TOP && t === at(3) ? { precip: 20 } : {})), at(10));
+  assert.match(resortHtml(powder), /<p class="sk-flag"><b class="sk-alert">POWDER ALERT<\/b> dnes · piatok 15\. 1\.: prašan do rána \d+ % – okolo \d+, až \d+ cm, suchý<\/p>/);
+  assert.match(viewOf(resortHtml(powder), 1), /<span class="sk-dhpowder"><b class="sk-alert">POWDER ALERT<\/b> <span>prašan do rána \d+ %<\/span><\/span>/);
+  assert.equal(headOf(powder).lines.at(-1)!.startsWith("prašan do rána"), true);
   // 5 mm (3.5 cm): a chance worth a number, not a flag.
-  const some = resortHtml(render.renderSki(snapshotFor((p, _m, t) => (p === TOP && t === at(3) ? { precip: 8 } : {})), at(10)));
+  const some = render.renderSki(snapshotFor((p, _m, t) => (p === TOP && t === at(3) ? { precip: 8 } : {})), at(10));
   assert.doesNotMatch(some, /class="sk-flag"|class="sk-alert"/);
-  assert.match(dayBlocks(some)[0], /<span class="sk-powder"><span>prašan do rána \d+ %<\/span><\/span>/);
+  assert.match(viewOf(resortHtml(some), 1), /<span class="sk-dhpowder"><span>prašan do rána \d+ %<\/span><\/span>/);
   const fresh = render.renderSki(snapshotFor(), at(10));
-  assert.doesNotMatch(fresh, /class="sk-alert"|class="sk-powder"|class="sk-flag"/);
-  // The third day's flag is POZOR, the fifth's VÝHĽAD; the headline names the first flagged day.
-  const later = resortHtml(render.renderSki(snapshotFor(() => ({}), undefined, DAY, { short: (p, _m, t) => (p === TOP && (t === at(3, addDays(DAY, 2)) || t === at(3, addDays(DAY, 4))) ? { precip: 40 } : {}) }), at(10)));
-  assert.match(later, /<p class="sk-flag"><b class="sk-alert">POWDER POZOR<\/b> nedeľa 17\. 1\.: prašan do rána/);
-  assert.match(dayBlocks(later)[4], /<b class="sk-alert">POWDER VÝHĽAD<\/b>/);
+  assert.doesNotMatch(fresh, /class="sk-alert"|class="sk-dhpowder"|class="sk-flag"/);
+  // The third day's flag is POZOR; the headline names the first flagged day. "Predpoveď" has no heads
+  // (step 14b), so a later day's chance is the headline's alone.
+  const later = render.renderSki(snapshotFor(() => ({}), undefined, DAY, { short: (p, _m, t) => (p === TOP && (t === at(3, addDays(DAY, 2)) || t === at(3, addDays(DAY, 4))) ? { precip: 40 } : {}) }), at(10));
+  assert.match(resortHtml(later), /<p class="sk-flag"><b class="sk-alert">POWDER POZOR<\/b> nedeľa 17\. 1\.: prašan do rána/);
+  for (const n of [3, 5]) assert.doesNotMatch(viewOf(resortHtml(later), n), /sk-dhpowder|sk-alert/);
   assert.doesNotMatch(fresh, /staršie/);
   assert.match(render.renderSki(snapshotFor(), at(10, addDays(DAY, 1))), /staršie/);
   // Outside a resort's usual season the block says so; inside it does not.
@@ -1986,15 +2169,19 @@ test("hlásenia, generátor: jedna požiadavka na stredisko a jedna na prehľad 
   assert.deepEqual(calls, []);
 });
 
-test("stránka, stredisko hlási: počty z počtu, sneh hore a dole, mapa strediska medzi odkazmi; chýbajúce hlásenie nie je nula", () => {
+test("stránka, hlásenie strediska: tabuľka hneď pod menom bez nadpisu – počty z počtu, sneh hore a dole, mapa strediska medzi odkazmi; chýbajúce hlásenie nie je nula", () => {
   const render = clientRender();
   const ops = operationsFor();
   const snap = snapshotFor(() => ({}), undefined, DAY, {}, null, ops);
   const html = render.renderSki(snap, at(10));
-  const report = (index: number, from = html) => resortHtml(from, index).split("<h3>Stredisko hlási</h3>")[1].split("<h3>Počasie")[0];
+  const report = (index: number, from = html) => resortHtml(from, index).split('<table class="sk-lv sk-rep">')[1].split("<h3>Počasie")[0];
   const row = (block: string, label: string) => block.split(`<th scope="row">${label}</th>`)[1].split("</tr>")[0];
-  // The first part of the block, ahead of the model's "now".
-  assert.ok(resortHtml(html, 0).indexOf("<h3>Stredisko hlási</h3>") < resortHtml(html, 0).indexOf("<h3>Počasie"), "hlásenie strediska je prvá časť bloku");
+  // The first part of the block, right under the name, ahead of the model's "now" - without a heading
+  // since step 14b; its caption names it for a screen reader.
+  const block0 = resortHtml(html, 0);
+  assert.ok(block0.indexOf('<div class="sk-pair"><div><table class="sk-lv sk-rep"><caption>') === block0.indexOf("</h2>") + 5, "hlásenie strediska hneď pod menom");
+  assert.ok(block0.indexOf('<table class="sk-lv sk-rep">') < block0.indexOf("<h3>Počasie"), "hlásenie strediska je prvá časť bloku");
+  assert.doesNotMatch(html, /Stredisko hlási/);
   const bkk = report(0);
   assert.equal(row(bkk, "Lanovky a vleky v prevádzke"), "<td><b>7</b> z 23</td>");
   assert.equal(row(bkk, "Otvorené zjazdovky"), "<td><b>10</b> z 37</td>");
@@ -2002,7 +2189,7 @@ test("stránka, stredisko hlási: počty z počtu, sneh hore a dole, mapa stredi
   assert.equal(row(bkk, "Naposledy snežilo"), `<td>ut 12.${NBSP}1.</td>`);
   // No source line under the table (step 12a): the resort's map is among its links, the rest in the footer.
   assert.doesNotMatch(html, /naposledy zmenené|<p class="sk-src">Zdroj: lanovky/);
-  for (const r of cfg.resorts) assert.ok(html.includes(`<a href="https://winter.intermaps.com/${r.operations.intermaps}" target="_blank" rel="noopener">Mapa lanoviek (intermaps)</a></p>`), r.name);
+  for (const r of cfg.resorts) assert.ok(html.includes(`<a href="https://winter.intermaps.com/${r.operations.intermaps}" target="_blank" rel="noopener" title="Interaktívna mapa strediska (intermaps)">Mapa lanoviek</a></p>`), r.name);
   // Falkert: not in the snow overview, so no snow row.
   const falkert = report(1);
   assert.equal(row(falkert, "Lanovky a vleky v prevádzke"), "<td><b>0</b> z 3</td>");
@@ -2019,15 +2206,15 @@ test("stránka, stredisko hlási: počty z počtu, sneh hore a dole, mapa stredi
   assert.equal(row(hochrindl, "Sneh podľa strediska"), `<td>hore <b>20${NBSP}cm</b></td>`);
   // A snapshot without any report still says so for every resort, and the method explains the block.
   const none = render.renderSki(snapshotFor(), at(10));
-  assert.equal([...none.matchAll(/<h3>Stredisko hlási<\/h3>/g)].length, R);
+  assert.equal([...none.matchAll(/<table class="sk-lv sk-rep">/g)].length, R);
   assert.equal([...none.matchAll(/bez hlásenia/g)].length, 2 * R - 1);
-  assert.match(none, /<b>Stredisko hlási<\/b> nie je predpoveď/);
+  assert.match(none, /<b>Tabuľka pod menom strediska<\/b> nie je predpoveď/);
   // The footer names both sources; a source switched off disappears from the block, the method and the footer.
   const page = renderSkiPage(snap);
   assert.match(page, /<p>Hlásenia stredísk: lanovky a zjazdovky z interaktívnych máp stredísk \(<a href="https:\/\/www\.intermaps\.com\/"[^>]*>intermaps<\/a>\); výška snehu zo snehových správ stredísk \(<a href="https:\/\/www\.kaernten\.at\/service\/wetter\/schneeberichte"[^>]*>Kärnten Werbung<\/a>\)\./);
   const offCfg = { ...cfg, operations: { lifts: { ...cfg.operations.lifts, enabled: false }, snow: { ...cfg.operations.snow, enabled: false } } };
   const off = renderSkiPage({ ...snap, config: offCfg });
-  assert.doesNotMatch(off.replace(/<script[\s\S]*?<\/script>/g, ""), /Stredisko hlási|intermaps|Kärnten Werbung|Hlásenia stredísk/);
+  assert.doesNotMatch(off.replace(/<script[\s\S]*?<\/script>/g, ""), /<table class="sk-lv sk-rep">|Tabuľka pod menom strediska|intermaps|Kärnten Werbung|Hlásenia stredísk/);
   const liftsOnly = render.renderSki({ ...snap, config: { ...cfg, operations: { ...cfg.operations, snow: { ...cfg.operations.snow, enabled: false } } } }, at(10));
   assert.match(report(0, liftsOnly), /<b>7<\/b> z 23/);
   assert.doesNotMatch(report(0, liftsOnly), /Sneh podľa strediska|Kärnten Werbung/);
@@ -2053,9 +2240,9 @@ test("otvorená stránka: obnova načíta lanovky znova z prehliadača, snehovú
   // The ten-day ensemble is no longer drawn, so the page does not download it (step 11e).
   assert.deepEqual(page.calls.filter((u) => u.includes("open-meteo.com") && !u.includes("/meta.json")).sort(), [horizonUrl(cfg, "now", DAY), horizonUrl(cfg, "short", DAY), levelsUrl(cfg, "short", DAY)].sort());
   assert.ok(!page.calls.some((u) => u.startsWith("https://ensemble-api.open-meteo.com/")));
-  assert.equal(R * cfg.horizons.short.days, [...String(page.el("sk-main").innerHTML).matchAll(/<tbody class="sk-day/g)].length);
+  assert.equal(3 * R, [...String(page.el("sk-main").innerHTML).matchAll(/<svg class="sk-svg sk-liftsvg"/g)].length);
   const html = String(page.el("sk-main").innerHTML);
-  const report = (index: number) => resortHtml(html, index).split("<h3>Stredisko hlási</h3>")[1].split("<h3>Počasie")[0];
+  const report = (index: number) => resortHtml(html, index).split('<table class="sk-lv sk-rep">')[1].split("<h3>Počasie")[0];
   assert.match(report(0), /<b>20<\/b> z 20/);
   assert.match(report(0), /hore <b>80 cm<\/b>/);
   // Falkert's feed answered in another shape, Hochrindl's not at all: both keep what the snapshot had.
@@ -2080,9 +2267,9 @@ test("stránka, webkamery: v konfigurácii vypnuté; po zapnutí dva obrázky na
   // Switched on, the images come back as the provider's conditions ask.
   const snap = { ...snapshotFor(), config: { ...cfg, webcams: { ...cfg.webcams, enabled: true } } };
   const html = render.renderSki(snap, at(10));
-  const cams = (index: number, from = html) => resortHtml(from, index).split("<h3>Webkamery</h3>")[1].split("<h3>Predpoveď")[0];
-  // After what the resort reports, before the forecast.
-  assert.ok(resortHtml(html, 0).indexOf("<h3>Webkamery</h3>") > resortHtml(html, 0).indexOf("<h3>Stredisko hlási</h3>"));
+  const cams = (index: number, from = html) => resortHtml(from, index).split("<h3>Webkamery</h3>")[1].split("</section>")[0];
+  // At the end of the block, after the chart (step 14).
+  assert.ok(resortHtml(html, 0).indexOf("<h3>Webkamery</h3>") > resortHtml(html, 0).indexOf('<div class="sk-wx">'));
   const figures = [...html.matchAll(/<figure class="sk-cam">(.*?)<\/figure>/g)].map((m) => m[1]);
   assert.equal(figures.length, cfg.resorts.reduce((n, r) => n + r.webcams.length, 0));
   assert.equal(figures.length, 6);
