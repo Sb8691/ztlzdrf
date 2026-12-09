@@ -37,7 +37,7 @@ const STYLES = `
   --page: #f7f7f5; --surface: #ffffff; --text: #1d2125; --muted: #5e6871;
   --hairline: #e3e5e4; --grid: #ebedec; --accent: #2f6fb0;
   --top: #2a78d6; --base: #eb6834; --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
-  --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
+  --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2; --rain: #009b7d;
   --warn-bg: #fdf3e7; --warn-text: #7a4a12;
 }
 @media (prefers-color-scheme: dark) {
@@ -46,7 +46,7 @@ const STYLES = `
     --page: #14171a; --surface: #1c2024; --text: #e8eaec; --muted: #9aa4ad;
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
     --top: #3987e5; --base: #d95926; --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
-    --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
+    --sun: #e8b33a; --on-accent: #10151a; --band: #23282d; --rain: #00a888;
     --warn-bg: #33291a; --warn-text: #e8c489;
   }
 }
@@ -70,22 +70,30 @@ button {
   background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px;
 }
 button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-html { scroll-behavior: smooth; }
 #sk-refresh { margin-top: 14px; padding: 10px 16px; min-height: 44px; font-weight: 550; }
 #sk-refresh[disabled] { opacity: 0.6; cursor: progress; }
 
-.sk-src { margin: 14px 0 4px; font-size: 0.82rem; color: var(--muted); }
-.sk-note { margin: 0; font-size: 0.82rem; color: var(--muted); }
 .sk-none { font-weight: 400; font-style: italic; color: var(--muted); }
 
-/* The 3 / 5 day switch: two radio buttons ahead of the resorts, their labels inside each of them. */
-.sk-daysw { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+/* The 3 / 5 day switch and the resort tabs: radio buttons ahead of the resorts. The labels of the
+   first are inside each resort, the labels of the second are the tabs; tabStyles() adds the rules
+   that show the resort of the checked tab. A click on a label focuses its button, and the browser
+   scrolls to whatever it focuses: fixed to the corner of the window the button is always in view,
+   so the page stays where the reader was. */
+.sk-daysw, .sk-tabsw { position: fixed; top: 0; left: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .sk-defs { position: absolute; }
-.sk-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
-.sk-nav a { padding: 7px 13px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 550; text-decoration: none; }
+.sk-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+.sk-tabs label { display: inline-flex; align-items: center; min-height: 40px; padding: 0 15px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.9rem; font-weight: 550; cursor: pointer; user-select: none; }
 
-.sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px; align-items: start; margin: 20px 0 0; }
-.sk-resort { min-width: 0; padding: 16px 14px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; scroll-margin-top: 12px; }
+.sk-grid { margin: 12px 0 0; }
+.sk-resort { min-width: 0; padding: 16px 14px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; }
+.sk-col { min-width: 0; }
+@media (min-width: 860px) {
+  .sk-resort { padding: 20px 22px 12px; }
+  .sk-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 34px; align-items: start; }
+  /* The days switch makes its heading taller; the first heading of the other half matches it. */
+  .sk-col > h3:first-child { min-height: 34px; }
+}
 .sk-resort h2 { margin: 0; font-size: 1.22rem; font-weight: 640; }
 .sk-resort h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 18px 0 4px; font-size: 0.98rem; font-weight: 620; }
 .sk-resort h3 small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
@@ -99,11 +107,36 @@ html { scroll-behavior: smooth; }
 .sk-lv th, .sk-lv td { padding: 7px 6px; text-align: left; vertical-align: top; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
 .sk-lv thead th, .sk-lv thead td { border-top: 0; padding-top: 2px; font-size: 0.78rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sk-lv thead th b { display: block; font-size: 0.86rem; font-weight: 650; color: var(--text); }
-.sk-now thead td { width: 28%; }
-.sk-now .sk-sky { flex-direction: column; align-items: flex-start; gap: 0; }
-.sk-now tbody th { font-weight: 400; color: var(--muted); }
-.sk-now td { font-variant-numeric: tabular-nums; font-weight: 550; }
-.sk-now td .sk-none { font-weight: 400; }
+/* "Now" as a row of key values (step 12b): two to a row on a phone, three in half a wide page, all
+   five across where the page is one wide column. An odd one out takes the rest of its row. */
+.sk-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 0; }
+.sk-facts > div { min-width: 0; padding: 7px 10px 8px; border: 1px solid var(--hairline); border-radius: 8px; }
+.sk-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.sk-facts dt { font-size: 0.78rem; color: var(--muted); }
+.sk-facts dt small { font-size: inherit; font-variant-numeric: tabular-nums; }
+.sk-facts dd { margin: 1px 0 0; font-size: 1.02rem; font-weight: 620; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sk-facts dd small { display: block; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+.sk-facts dd .sk-none { font-weight: 400; }
+.sk-facts .sk-warm { background: var(--warn-bg); border-color: transparent; }
+.sk-facts .sk-warm dt, .sk-facts .sk-warm dd, .sk-facts .sk-warm dd small { color: var(--warn-text); }
+.sk-lvword { font-size: 0.9rem; font-weight: 550; }
+.sk-lvat { display: inline-block; margin-right: 8px; font-size: 0.86rem; font-weight: 400; white-space: nowrap; }
+@media (min-width: 440px) {
+  .sk-facts { grid-template-columns: repeat(3, 1fr); }
+  .sk-facts > div:last-child:nth-child(odd) { grid-column: auto; }
+  .sk-facts > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
+  .sk-facts > div:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+}
+@media (min-width: 640px) and (max-width: 859px) {
+  /* The avalanche tile carries a line of words under its badge: it gets more room than the others. */
+  .sk-facts { grid-template-columns: repeat(4, 1fr) 1.7fr; }
+  .sk-facts > div:last-child:nth-child(n) { grid-column: auto; }
+}
+.sk-sub { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; margin: 16px 0 2px; font-size: 0.92rem; font-weight: 620; }
+.sk-sub small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+.sk-night { margin: 0 0 8px; font-size: 0.86rem; }
+.sk-night small { color: var(--muted); font-size: 0.78rem; }
+.sk-dry { margin: 6px 0 0; font-size: 0.86rem; }
 .sk-sky { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sk-ico { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
 .sk-ico-clear, .sk-ico-partly { color: var(--sun); }
@@ -129,7 +162,6 @@ html { scroll-behavior: smooth; }
 #sk-d3:focus-visible ~ .sk-grid label[for="sk-d3"], #sk-d5:focus-visible ~ .sk-grid label[for="sk-d5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
-.sk-ava { margin: 8px 0 0; font-size: 0.84rem; color: var(--muted); }
 .sk-rep th { width: 46%; font-weight: 400; color: var(--muted); }
 .sk-rep tr:first-child th, .sk-rep tr:first-child td { border-top: 0; }
 .sk-rep td { font-variant-numeric: tabular-nums; }
@@ -162,14 +194,24 @@ summary { cursor: pointer; padding: 8px 0; font-weight: 550; }
 .sk-svg { display: block; width: 100%; max-width: 560px; height: auto; }
 .sk-ptitle { fill: var(--text); font-size: 10px; font-weight: 600; }
 .sk-tick, .sk-reflabel { fill: var(--muted); font-size: 9px; }
-.sk-grid { stroke: var(--grid); stroke-width: 1; }
+/* Not "sk-grid": that is the element around the resorts, and a stroke set there is inherited by
+   every text and shape of every chart inside it. */
+.sk-gridline { stroke: var(--grid); stroke-width: 1; }
 .sk-dayline { stroke: var(--hairline); stroke-width: 1; }
 .sk-lift { fill: var(--lift); }
 .sk-ref { stroke: var(--ref); stroke-width: 1; stroke-dasharray: 4 3; }
 .sk-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .sk-line.sk-top { stroke: var(--top); }
 .sk-line.sk-base { stroke: var(--base); }
-.sk-bar.sk-top { fill: var(--top); }
+.sk-bar.sk-top, .sk-bar.sk-snow { fill: var(--top); }
+.sk-bar.sk-rain { fill: var(--rain); }
+.sk-line.sk-mean { stroke: var(--top); stroke-width: 1.5; stroke-dasharray: 2 3.5; }
+.sk-ref.sk-zero { stroke: var(--text); stroke-opacity: 0.6; stroke-dasharray: none; }
+.sk-nowline { stroke: var(--text); stroke-width: 1; }
+.sk-nowlabel { fill: var(--text); font-size: 9px; font-weight: 600; }
+.sk-endlabel { fill: var(--text); font-size: 9px; }
+.sk-hit { fill: transparent; }
+.sk-hit:hover { fill: var(--lift); }
 
 .sk-method { margin-top: 30px; padding: 4px 16px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; font-size: 0.88rem; }
 .sk-method p, .sk-method ul { margin: 0 0 8px; }
@@ -181,15 +223,34 @@ footer p { margin: 0 0 6px; }
   .sk-resort { padding: 14px 10px 6px; }
   .sk-lv { font-size: 0.84rem; }
   .sk-lv th, .sk-lv td { padding: 6px 4px; }
-  .sk-now thead td { width: 29%; }
   .sk-ico { width: 18px; height: 18px; }
 }
 `;
 
+/**
+ * The rules behind the resort tabs: a resort whose radio button is not checked is hidden and the label
+ * of the checked one is drawn as the open tab. One set per resort, because CSS cannot pair the n-th
+ * button with the n-th resort by itself. Written as "hide the others", so a resort without a rule
+ * stays visible.
+ */
+function tabStyles(resorts: { id: string }[]): string {
+  return resorts
+    .map(({ id }) => {
+      const tab = `input[id="sk-t-${id}"]`;
+      const label = `.sk-tabs label[for="sk-t-${id}"]`;
+      return (
+        `${tab}:not(:checked) ~ .sk-grid [id="sk-r-${id}"] { display: none; }\n` +
+        `${tab}:checked ~ ${label} { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }\n` +
+        `${tab}:focus-visible ~ ${label} { outline: 2px solid var(--accent); outline-offset: 2px; }\n`
+      );
+    })
+    .join("");
+}
+
 interface SnapshotLike {
   fetchedAtMs: number;
   config: {
-    resorts: { name: string }[];
+    resorts: { id: string; name: string }[];
     avalanche?: { provider: { name: string; url: string }; site: { name: string; url: string }; licence: string };
     webcams?: { enabled: boolean; provider: { name: string; url: string } };
     operations?: { lifts: { enabled: boolean; name: string; home: string }; snow: { enabled: boolean; name: string; url: string } };
@@ -228,7 +289,7 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Lyžiarske podmienky</title>
 <meta name="description" content="Počasie dole, v strede a hore, nový sneh a lavínový stupeň: ${names}. Teraz a na 5 dní." />
-<style>${STYLES}</style>
+<style>${STYLES}${tabStyles(snapshot.config.resorts)}</style>
 </head>
 <body>
 <div class="sk-wrap">

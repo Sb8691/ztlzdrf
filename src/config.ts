@@ -144,7 +144,11 @@ export const SKI_RESORTS = [
 export const SKI_CONFIG = {
   timezone: "Europe/Vienna",
   /** All four resorts run 09:00-16:00 (official for Bad Kleinkirchheim and Turracher Höhe; bergfex
-   * and skiresort for Falkert and Hochrindl). */
+   * and skiresort for Falkert and Hochrindl). These are the hours of every verdict and of the band in
+   * the hourly chart. The lift-hours charts of step 12b read them per resort (liftHoursOf in
+   * ski-core.js): a resort may carry its own `liftHours: { open: 8.5, close: 16 }` in local decimal
+   * hours, which then moves only its charts and its night's snow, not the verdicts; none does today.
+   * Without any hours at all those charts fall back to 08:00-17:00. */
   liftOpenHour: 9,
   liftCloseHour: 16,
   resorts: SKI_RESORTS,
@@ -263,7 +267,9 @@ export const SKI_CONFIG = {
    * provider; nothing is copied or stored. `enabled: false` takes them off the page.
    */
   webcams: {
-    enabled: true,
+    /** Off since step 12c (9 Dec 2026, the owner's decision: the images made the page long); the
+     * resorts' "Webkamera" links stay. Switching it on brings the images back as they were. */
+    enabled: false,
     provider: { name: "www.foto-webcam.eu", url: "https://www.foto-webcam.eu/" },
     /** `{id}` is the camera's id. */
     page: "https://www.foto-webcam.eu/webcam/{id}/",

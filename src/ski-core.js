@@ -155,6 +155,36 @@ export function firstSkiDate(nowMs, cfg) {
   return nowMs < localTimeMs(today, cfg.liftCloseHour, cfg.timezone) ? today : addDays(today, 1);
 }
 
+/** The lift hours of a resort for which the configuration gives none at all (step 12b). */
+export const DEFAULT_LIFT_HOURS = { open: 8, close: 17 };
+
+/**
+ * The hours a resort's lifts run, as local decimal hours (8.5 is 08:30), and where they come from: the
+ * resort's own `liftHours` when the configuration gives one, else the hours every verdict is computed
+ * over (cfg.liftOpenHour to cfg.liftCloseHour - the band in the hourly chart), else 08:00-17:00.
+ * Only the lift-hours charts of step 12b read a resort's own hours; the verdicts, the forecast table
+ * and the season log keep the shared ones.
+ */
+export function liftHoursOf(resort, cfg) {
+  const ok = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 24;
+  const own = resort ? resort.liftHours : null;
+  if (own && ok(own.open) && ok(own.close) && own.open < own.close) return { open: own.open, close: own.close, from: "resort" };
+  if (ok(cfg.liftOpenHour) && ok(cfg.liftCloseHour) && cfg.liftOpenHour < cfg.liftCloseHour) return { open: cfg.liftOpenHour, close: cfg.liftCloseHour, from: "config" };
+  return { ...DEFAULT_LIFT_HOURS, from: "default" };
+}
+
+/** The instant of a local decimal hour (8.5 is 08:30) of a local date. */
+export function localHourMs(isoDate, hour, timeZone) {
+  const whole = Math.floor(hour);
+  return localTimeMs(isoDate, whole, timeZone) + Math.round((hour - whole) * 60) * 60_000;
+}
+
+/** The lift day the lift-hours charts show for a resort: today until its lifts close, then tomorrow. */
+export function liftDayAt(nowMs, resort, cfg) {
+  const today = localDateOf(nowMs, cfg.timezone);
+  return nowMs < localHourMs(today, liftHoursOf(resort, cfg).close, cfg.timezone) ? today : addDays(today, 1);
+}
+
 /** The local dates a horizon shows. */
 export function horizonDates(cfg, key, firstDate) {
   const out = [];
@@ -1097,6 +1127,69 @@ function resortPoints(points, cfg, r) {
   return { top, base };
 }
 
+/**
+ * The hourly lines behind the lift-hours charts and the night's snow (step 12b), from the first
+ * horizon's own model: from noon of the day before the first lift day to the end of the day after
+ * it. That holds the first lift day with the night before it and - for a page read after those lifts
+ * have closed, until it has a new snapshot - the next day with its night. Temperature at the top and
+ * at the base, the wind at the top station's height, the cell's gust and precipitation at the top,
+ * and what of that precipitation is snow at the top (snowCm). A missing value is null in its line.
+ */
+function liftLines(stations, cfg, firstDate) {
+  const { top, base } = stations;
+  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [] };
+  if (!top || !base) return out;
+  const tm = top.point.members[0];
+  const bm = base.point.members[0];
+  const tIdx = indexByTime(top.point.timesMs);
+  const bIdx = indexByTime(base.point.timesMs);
+  for (const t of stamps(localTimeMs(addDays(firstDate, -1), 12, cfg.timezone), localMidnightMs(addDays(firstDate, 2), cfg.timezone))) {
+    const i = tIdx.get(t);
+    if (i === undefined) continue;
+    const h = levelHour(tm, i, top.lev, t, top.elevation, cfg);
+    const j = bIdx.get(t);
+    out.timesMs.push(t);
+    out.topTempC.push(oneDecimal(h.tempC));
+    out.baseTempC.push(j === undefined ? null : oneDecimal(bm.temperature[j]));
+    out.windKmh.push(wholeNumber(h.windKmh));
+    out.gustKmh.push(wholeNumber(tm.gust[i]));
+    out.precipMm.push(oneDecimal(h.precipMm));
+    out.snowCm.push(h.precipMm === null || h.tempC === null ? null : round3(snowCm(h.precipMm, h.tempC, cfg.rules)));
+  }
+  return out;
+}
+
+/**
+ * New snow (cm) at the top station in the hours between two instants, from the lift-hours lines: the
+ * hours ending after `fromMs` up to `toMs`, both taken back to the full hour (with lifts closing at
+ * 16:30 the hour from 16:00 counts as night). Null when one of those hours is missing - never a
+ * smaller sum.
+ */
+export function snowBetween(lines, fromMs, toMs) {
+  if (!lines || !lines.timesMs) return null;
+  const idx = indexByTime(lines.timesMs);
+  const floor = (ms) => Math.floor(ms / HOUR_MS) * HOUR_MS;
+  let sum = 0;
+  for (const t of stamps(floor(fromMs), floor(toMs))) {
+    const i = idx.get(t);
+    const v = i === undefined ? null : lines.snowCm[i];
+    if (v === null || v === undefined) return null;
+    sum += v;
+  }
+  return round3(sum);
+}
+
+/**
+ * The night before a resort's lift day: from the close of the day before to the day's opening, with
+ * the new snow at the top in between (snowBetween; null when an hour is missing).
+ */
+export function nightSnow(lines, date, resort, cfg) {
+  const hrs = liftHoursOf(resort, cfg);
+  const fromMs = localHourMs(addDays(date, -1), hrs.close, cfg.timezone);
+  const toMs = localHourMs(date, hrs.open, cfg.timezone);
+  return { fromMs, toMs, cm: snowBetween(lines, fromMs, toMs) };
+}
+
 /** Hourly lines for the page's chart, limited to the shown days. */
 function hourlyFor(top, base, dates, cfg) {
   const fromMs = localMidnightMs(dates[0], cfg.timezone);
@@ -1124,7 +1217,8 @@ function hourlyFor(top, base, dates, cfg) {
  * Since step 11a every day also carries `levels`: the weather at the base, middle and top station
  * (levelDay). `weather.levPoints` are the pressure levels of a companion response, `weather.depths`
  * the anchor model's snow depth per station for a model that only adds its change (unused by the
- * anchor model itself), and `weather.currentMs` asks for the hourly lines behind "now" from that hour.
+ * anchor model itself), and `weather.currentMs` asks for the hourly lines behind "now" from that hour
+ * and for the lines behind the lift-hours charts (`liftHourly`, step 12b).
  */
 export function judgeDeterministic(points, cfg, dates, law = null, publishedMs = 0, model = null, anchors = null, weather = {}) {
   const plan = coverPlan(cfg, model, anchors);
@@ -1170,7 +1264,7 @@ export function judgeDeterministic(points, cfg, dates, law = null, publishedMs =
         };
       }),
       hourly: hourlyFor(top, base, dates, cfg),
-      ...(current ? { current } : {}),
+      ...(current ? { current, liftHourly: liftLines(stations, cfg, dates[0]) } : {}),
     };
   });
 }
@@ -1443,8 +1537,9 @@ export function buildOperations(cfg, status, snow, earlier = null) {
  * 7 (9 Dec 2026): `levels` on deterministic days (the weather at the base, middle and top station),
  * `current` on the first horizon's resorts (the hourly lines behind "now"), `levelsFrom` on horizons;
  * the short horizon reaches five days. 8 (9 Dec 2026): `operations` (what the resorts report: open
- * lifts and pistes, snow depth of the snow report; or null). */
-export const SKI_SNAPSHOT_VERSION = 8;
+ * lifts and pistes, snow depth of the snow report; or null). 9 (9 Dec 2026): `liftHourly` on the first
+ * horizon's resorts (the hourly lines behind the lift-hours charts and the night's snow). */
+export const SKI_SNAPSHOT_VERSION = 9;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 

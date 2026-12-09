@@ -33,6 +33,9 @@ sú po anglicky, tento dokument po slovensky. Dátumy sú absolútne.
 
 | Dátum | Rozhodnutie / predpoklad | Kto |
 |---|---|---|
+| 9. 12. 2026 | Krok 12c (rozhranie, doladenie sekcie „Počasie“ po pripomienkach majiteľa k 12b): (1) dve čiary vetra mali rovnakú modrú a legenda „priemerný vietor (plná čiara: nárazy)“ sa čítala ťažko – čiary sú pomenované na pravom konci („nárazy“, „priemer“; grafy na to majú vpravo okraj 42 jednotiek), legenda ostala len pre hore / dole; (2) prázdny graf zrážok zaberal miesto kvôli nápisu „bez zrážok“ – graf sa kreslí, len keď za čas prevádzky padne aspoň 0,05 (to, čo sa zaokrúhli na 0,1), inak je pod grafmi veta „Zrážky hore počas prevádzky: žiadne“ (pri chýbajúcej hodine „bez údaja“); (3) jednotky: sneh sa kreslí v cm nového snehu (`liftHourly.snowCm`, pravidlo 0,7 cm na mm), dážď v mm – dve veličiny, preto dva grafy, nikdy dve jednotky na jednej osi; aj riadok „teraz“ píše sneženie v cm snehu za hodinu; (4) lavínový stupeň bol na stránke dvakrát (dlaždica a veta pod riadkom) – veta zanikla, tendencia, oblasť a poznámka „správa na …, platí do …“ sú v dlaždici; tým zo stránky odišlo slovné rozpísanie stupňov po výškových hraniciach („nad 1800 m“), ostáva „hore N · dole M“ a odkaz na správu; (5) popis „teraz“ je nad prvým grafom, čiara končí na osi grafu a nezasahuje do popisov hodín; (6) obrázky webkamier vypnuté v konfigurácii (`webcams.enabled: false`) – majiteľ ich zo stránky vyradil, ľavý stĺpec bol s nimi výrazne dlhší než pravý; kód, testy a súhlas poskytovateľa (§4.11) ostávajú, odkaz „Webkamera“ pri stredisku tiež. Formát snímky sa nemenil (verzia 9). | §4.9, §4.11 |
+| 9. 12. 2026 | Krok 12b (rozhranie, sekcia „Počasie“): majiteľ zadal prerobiť sekciu tak, aby lyžiar na jeden pohľad videl počasie počas prevádzky – tabuľka dole / stred / hore × 6 veličín bola príliš podrobná a bunky sa opakovali. Namiesto nej riadok hodnôt „teraz“ (teplota hore a dole, dole zvýraznená nad 0 °C; vietor a nárazy hore; obloha a zrážky ako jedna hodnota z hornej stanice s poznámkou „dole dážď“; lavínový stupeň ako jeden odznak, po výškach len keď sa líšia) a tri grafy po hodinách na čas prevádzky (teplota, vietor s hranicami 40 a 60 km/h, zrážky ako sneh / dážď) s čiarou „teraz“. Čas prevádzky sa berie pre každé stredisko funkciou `liftHoursOf` (vlastné `liftHours` strediska → spoločné hodiny z konfigurácie → 8:00–17:00); samostatné hodiny stredísk v dátach nie sú, všetky štyri majú 9:00–16:00. Po záverečnej grafy ukazujú zajtrajšok. Sneženie mimo prevádzky dopĺňa „nočný sneh“ (súčet hore od záverečnej po otvorenie). Nové hodinové čiary `liftHourly` v snímke (verzia 9), z ICON-D2. V 5-dňovom hodinovom priebehu je noc na osi zúžená (hodina prevádzky 4× širšia). Zistené pri overení: priemerný vietor vo výške stanice (tlakové hladiny) býva vyšší než nárazy (10 m nad terénom bunky) – graf ukazuje obe tak, ako sú, vysvetlivka to hovorí. Opravená chyba z kroku 11b: trieda `sk-grid` patrila obalu stredísk aj čiaram mriežky grafu, takže texty grafov dedili obrys a vyzerali vyblednuto. Viditeľnosť (dobrá / zhoršená / zlá) je dohodnutá ako ďalší krok, README „Otvorené“. | §4.9 |
+| 9. 12. 2026 | Krok 12a (rozhranie, záložky): majiteľ chcel, aby tlačidlá stredísk fungovali ako záložky a bolo vidno len jedno stredisko; riešené prepínačmi (radio) pred blokmi a pravidlami štýlu pre každé stredisko, takže to funguje aj bez JavaScriptu a šípkami na klávesnici; otvorená záložka prežije obnovu dát a prehliadač si ju pamätá v `localStorage` (nikam sa neposiela); na širokej obrazovke má blok dva stĺpce (prítomnosť / predpoveď), lebo jeden blok na celú šírku bol riedky; riadok so zdrojmi modelov a veta „predpoveď modelu, nie meranie“ nad strediskami na pokyn majiteľa odišli – behy modelov a čas lavínovej správy sú v „Ako čítať tabuľky?“ pri modeloch, že ide o model, hovorí nadpis „Teraz“ a vysvetlivky, a chýbajúca lavínová správa sa hlási vetou pri každom stredisku. „Stredisko hlási“ je na pokyn majiteľa prvá časť bloku, pred „Teraz“ – je to jediná časť, ktorá nie je predpoveď. Tabuľka „Teraz“ sa volá „Počasie“ a prišla o riadky „Nový sneh za 24 h“ a „Sneh podľa modelu“: 9–23 cm prírodného snehu z modelu vedľa 80 / 40 cm zo snehovej správy strediska pôsobilo ako protirečenie (model nepozná technický sneh ani úpravu zjazdoviek); snímka obe hodnoty nesie ďalej, „pokrývka“ v predpovedi ostala. Riadok „Zdroj: … naposledy zmenené …“ pod hlásením strediska majiteľ vyhodil – zdroje sú s odkazom v pätičke a vo vysvetlivkách, odkaz na mapu strediska (intermaps) je medzi odkazmi strediska. Čas poslednej zmeny hlásenia tým zo stránky zmizol, hoci ho žiadosti o súhlas (intermaps, Kärnten Werbung) opisovali; staré hlásenie strediska, ktoré ešte neotvorilo, sa už od čerstvého nedá rozoznať – majiteľ o tom vie. Pri skúške v prehliadači sa našla chyba z 11b: klik na „5 dní“ posunul stránku na začiatok (prehliadač skroloval k skrytému prepínaču) – prepínače sú teraz pripnuté k rohu okna. Na výpočet, snímku ani log to nemá vplyv | Fable (zadanie majiteľa 9. 12.) |
 | 9. 12. 2026 | Krok 11 (nové rozhranie): pri každom stredisku počasie dole / v strede / hore (teplota, obloha, zrážky, výška snehu, vietor, lavínový stupeň) teraz a na 3 a 5 dní, k tomu predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera. Rozhodnutia: z doterajšieho obsahu ostáva na stránke len POWDER ALERT (pruhy dobré / ujde / zlé a 10-dňový výhľad zo stránky preč, výpočet a log bežia ďalej); predpoveď ako tabuľka s dňami v riadkoch; webkamery ako obrázky, kde to prevádzkovateľ povoľuje (foto-webcam.eu), inak odkaz; zdroj prevádzky stredísk zatiaľ nerozhodnutý (Bergfex sa automaticky čítať nedá, §4.9) | majiteľ |
 | 9. 12. 2026 | Kärnten Werbung (Stabsstelle Brand-Management) e-mailom súhlasil s použitím výšky snehu a dátumu posledného sneženia z prehľadu snehových správ tak, ako ich žiadosť opísala (tri strediská, zdroj s odkazom, generátor trikrát denne). Ponúkol aj voľne použiteľné widgety (kaernten.at/b2b/service-mehr/apps-widgets/): panorámy 360°, teploty jazier, hodiny slnka, ÖBB, KI-Concierge – snehovú správu medzi nimi nie je, stránka ich nepoužije. Odpoveď intermaps ešte neprišla | majiteľ |
 | 9. 12. 2026 | Krok 11e (upratanie): otvorená stránka pri obnove nesťahuje 10-dňový ansámbel (2,3 MB), ktorý sa od 11b nekreslí – horizont `long` má `logOnly` a snímka z prehliadača ho nemá; generátor ho sťahuje ďalej, lebo log sezóny z neho berie podiely aj členov; hodinový graf ostáva (rozhodnutie majiteľa); verdikty dňa, podiely a brána pokrývky ostávajú v snímke kvôli logu, hoci ich stránka nekreslí; §4.6–4.8 dostali poznámku, čo z nich už neplatí pre zobrazenie | majiteľ (graf), Fable |
@@ -841,6 +844,51 @@ nový sneh. Krok 11a pridáva dáta do snímky; stránka ich kreslí od kroku 11
   oblaku podľa tlakových hladín, nie nameranú dohľadnosť. Lavínový stupeň je v riadku „Teraz“, lebo správa
   platí jeden deň; pre ďalšie dni stránka stupeň neukazuje. Šanca na prašan je pri dni od 5 %, značka od
   prahu `p*`; platí pre hornú stanicu.
+- **Od kroku 12a** sa tabuľka „Teraz“ volá „Počasie“ a nemá riadky „Nový sneh za 24 h“ a „Sneh podľa modelu“
+  (`snow24Cm`, `depthCm` v snímke ostávajú); kde sa nižšie a vyššie píše „Teraz“, myslí sa táto tabuľka.
+- **Sekcia „Počasie“ od kroku 12b** (namiesto tabuľky dole / stred / hore):
+  - *Riadok „teraz“* (`nowFacts`): hodina modelu najbližšia k času čítania z `current`. Teplota hore a
+    dole; dole je zvýraznená, keď je jej hodnota (na desatinu) nad 0 °C – presne 0 nie. Vietor je vo výške
+    hornej stanice, nárazy sú bunky modelu. Obloha a zrážky sú jedna hodnota: slovo a úhrn hornej stanice;
+    keď hore sneží a dole prší, pripíše sa „dole dážď“. Od kroku 12c je sneženie v cm nového snehu za
+    hodinu (zrážky × 0,7), dážď v mm. Lavínový stupeň: `avalancheAt` pre hornú a dolnú
+    stanicu; rovnaké (vrátane denného chodu) dajú jeden odznak so slovom, rôzne „hore N · dole M“; pod
+    ním v tej istej dlaždici tendencia na ďalší deň, oblasť a pri správe z iného dňa jej deň a koniec
+    platnosti (`avalancheNote`, krok 12c – samostatná veta pod riadkom zanikla). Bez správy pomlčka
+    s dôvodom. Stred
+    sa v sekcii nečíta; tabuľka „Predpoveď“ ho má ďalej.
+  - *Čas prevádzky* (`liftHoursOf` v `src/ski-core.js`): vlastné `liftHours` strediska (desatinné hodiny,
+    8.5 = 8:30), inak `liftOpenHour` / `liftCloseHour` z konfigurácie (to, z čoho je pás v hodinovom
+    priebehu), inak 8:00–17:00. Vlastné hodiny menia len grafy a nočný sneh strediska; verdikty, tabuľka
+    „Predpoveď“ a log sezóny ostávajú na spoločných hodinách. Dnes žiadne stredisko vlastné hodiny nemá.
+  - *Hodinové čiary* (`liftHourly` v snímke, prvý horizont, ICON-D2): od 13:00 dňa pred prvým dňom lanoviek
+    po 23:00 dňa po ňom – teplota hore a dole, vietor vo výške hornej stanice, nárazy, zrážky bunky hornej
+    stanice a z nich sneh hore (pravidlo 1 °C, 0,7 cm na mm). Chýbajúca hodina je null.
+  - *Grafy* (`liftCharts`): panely so spoločnou osou od otvorenia po záverečnú – teplota (značky
+    každú hodinu, plná čiara 0 °C), vietor (plná čiara nárazy, prerušovaná priemerný vietor, obe
+    pomenované na pravom konci; hranice `gustFairKmh` a `gustBadKmh`) a od kroku 12c to, čo hore padá:
+    „Nový sneh hore (cm za hodinu)“ a „Dážď hore (mm za hodinu)“ ako samostatné panely (stĺpec na hodinu,
+    ktorá značkou končí; farba dažďa `--rain` overená proti modrej a oranžovej aj pre poruchy farbocitu).
+    Panel je tam, len keď súčet za čas prevádzky dá aspoň 0,05; bez oboch je pod grafmi jedna veta.
+    Zvislá čiara „teraz“ len keď čas čítania padne do osi; slovo „teraz“ stojí nad prvým panelom. `aria-label` zhrnie deň slovami; pásik nad
+    každou hodinou má `<title>` s jej hodnotami. Medzera čiaru preruší.
+  - *Ktorý deň* (`liftDayAt`): dnes, kým lanovky strediska nezavrú, potom zajtra. Snímka nesie aj deň po
+    prvom dni lanoviek, takže neobnovená stránka po záverečnej prepne sama; obnovená má zajtrajšok ako
+    prvý deň. Deň, pre ktorý čiary nie sú, nahradí najbližší, ktorý v nich je; nadpis vždy menuje deň a
+    pri inom ako dnešnom píše „predpoveď“.
+  - *Nočný sneh* (`nightSnow`, `snowBetween`): súčet snehu hore za hodiny, ktoré končia po záverečnej
+    predošlého dňa až po otvorenie zobrazeného dňa (pri 9:00–16:00 značky 17:00 … 9:00; pri necelých
+    hodinách sa obe hranice berú nadol na celú hodinu). Od 0,5 cm číslo, pod tým „poprašok“, nula „v noci
+    nesnežilo“; chýbajúca hodina dá „bez údaja“, nie menší súčet. Kým otvorenie ešte len príde, je pri
+    hodnote „(predpoveď)“. Je to úhrn modelu, nie meranie.
+  - *Hodinový priebeh na 5 dní:* os je po úsekoch – každý deň rovnako široký, hodina prevádzky 4× širšia
+    než hodina mimo nej (28 zo 45 dielov dňa pri 9:00–16:00); polnoci sú zvislé čiary, pod grafom dni.
+- **Záložky (krok 12a):** strediská sa neukazujú pod sebou, ale po jednom. Pred blokmi je pre každé
+  stredisko prepínač (`input[name="sk-tab"]`), jeho `label` je tlačidlo záložky; `tabStyles()` v
+  `src/ski-page.ts` píše do štýlov stránky pre každé stredisko pravidlo „skry blok, kým jeho prepínač nie je
+  zvolený“ – obrátene by stredisko bez pravidla zmizlo, takto ostane viditeľné. V HTML sú vždy všetky
+  strediská, takže prepnutie nič nesťahuje. Otvorenú záložku číta `paint()` z dokumentu pred každým
+  prekreslením (rovnako ako voľbu 3 / 5 dní) a pri zmene ju uloží do `localStorage` pod kľúčom `sk-resort`.
 - **Snímka v7:** deterministické dni nesú `levels: { base, mid, top }`, každá `{ tempMin, tempMax, windKmh,
   windFrom, precipMm, rainMm, snowDayCm, newSnowCm, depthCm, sky, skyHours }`; strediská prvého horizontu
   `current: { timesMs, gustKmh, levels: { base, mid, top: { tempC, precipMm, windKmh, sky, snow24Cm,
@@ -854,7 +902,9 @@ nový sneh. Krok 11a pridáva dáta do snímky; stránka ich kreslí od kroku 11
 
 Majiteľ chce pri stredisku aktuálny počet otvorených lanoviek a zjazdoviek a snehovú správu. To nie je
 predpoveď ani výpočet stránky, ale prevzatý údaj strediska; stránka ho ukazuje v časti „Stredisko hlási“
-so zdrojom, odkazom a časom poslednej zmeny.
+so zdrojom, odkazom a časom poslednej zmeny. Od kroku 12a (rozhodnutie majiteľa) pod tabuľkou riadok so
+zdrojom a časom zmeny nie je: zdroje sú s odkazom v pätičke a vo vysvetlivkách, mapa strediska medzi
+odkazmi strediska; čas zmeny ostáva v snímke (`updatedAtMs`), stránka ho neukazuje.
 
 - **Lanovky a zjazdovky – intermaps.** Všetky štyri strediská majú interaktívnu mapu na
   `winter.intermaps.com/<stredisko>`; jej dáta sú JSON na `…/data?lang=de` (CORS `*`, bez kľúča). Polia
@@ -898,6 +948,10 @@ so zdrojom, odkazom a časom poslednej zmeny.
   (riadky, zdroj, „bez hlásenia“ namiesto nuly, pätička, vypnuté zdroje); obnova v prehliadači.
 
 ### 4.11 Webkamery (krok 11d, 9. 12. 2026)
+
+**Od kroku 12c (9. 12. 2026) sú obrázky vypnuté** (`webcams.enabled: false` v `src/config.ts`,
+rozhodnutie majiteľa): stránka ukazuje len odkaz „Webkamera“ pri každom stredisku. Všetko nižšie platí
+pre zapnutý stav a ostáva pre prípad, že sa obrázky vrátia.
 
 Majiteľ chce pri stredisku webkameru; rozhodol, že obrázok sa vloží tam, kde to prevádzkovateľ povoľuje,
 a inde ostane odkaz.
