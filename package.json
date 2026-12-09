@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Lyžiarske podmienky v strediskách pri Gnesau (Bad Kleinkirchheim, Falkert, Turracher Höhe, Hochrindl): najbližší deň, 3 dni a 10-dňový výhľad z Open-Meteo",
+  "description": "Lyžiarske podmienky v strediskách pri Gnesau (Bad Kleinkirchheim, Falkert, Turracher Höhe, Hochrindl): počasie dole, v strede a hore teraz a na 5 dní, nový sneh a lavínový stupeň z Open-Meteo a lawinen.report",
   "scripts": {
     "build": "tsc",
     "ski": "tsx src/ski.ts",

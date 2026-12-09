@@ -10,44 +10,49 @@ Definície, dáta, overenie a všetky čísla sú v [METODIKA.md](METODIKA.md).
 
 ## Čo stránka ukazuje
 
+Pri každom stredisku jeden blok (od kroku 11b, 9. 12. 2026):
+
 | Časť | Model (cez [Open-Meteo](https://open-meteo.com/)) | Čo ukazuje |
 |---|---|---|
-| Najbližší lyžiarsky deň | DWD ICON-D2 2,2 km | karta na stredisko: pravdepodobnosť dobrého / ujde / zlého dňa a čo ho môže pokaziť, šanca na prašan s POWDER ALERT, očakávaný nový sneh, teploty, vietor, slnko, lavínový stupeň; odkazy na snehovú správu, webkameru a lavínovú správu |
-| Najbližších 5 dní | ECMWF IFS 9 km | tabuľka deň × stredisko (pruh, dobré %, teplota hore, šanca na prašan, nový sneh, silnejší vietor) a hodinový graf (teplota hore a dole, sneh, nárazy) |
-| Výhľad na 10 dní | ECMWF ENS 0,25°, 51 scenárov | podiely scenárov dobré / ujde / zlé (nekalibrované) a rozpätie snehu |
+| Teraz | DWD ICON-D2 2,2 km | tabuľka dole / stred / hore (s výškou stanice): teplota, obloha, zrážky za hodinu, nový sneh za 24 h, sneh podľa modelu, vietor, nárazy a lavínový stupeň 1–5 podľa výšky; pod ňou veta z lavínovej správy |
+| Predpoveď na 3 alebo 5 dní | prvý deň ICON-D2, ďalšie ECMWF IFS 9 km | deň v riadku, dole / stred / hore v stĺpcoch: obloha, teplota od–do, vietor, **nový sneh** do rána, dážď alebo sneh cez deň (od 0,5 mm), pokrývka podľa modelu; pri dni nárazy, slnko a šanca na prašan s **POWDER ALERT** |
+| Hodinový priebeh | IFS | rozbaľovací graf na 5 dní (teplota hore a dole, sneh, nárazy) |
+| Odkazy | – | snehová správa, webkamera a lavínová správa strediska |
 
-Stránka sa prerába (krok 11, od 9. 12. 2026): pri každom stredisku bude počasie dole / v strede / hore
-teraz a na 3 a 5 dní, predpokladaný nový sneh, otvorené lanovky a zjazdovky, snehová správa a webkamera;
-z doterajšieho obsahu ostane POWDER ALERT. Dáta pre tri výšky už snímka nesie (11a).
-
-„Najbližší lyžiarsky deň“ je dnešok, kým lanovky bežia (9:00–16:00), potom zajtrajšok. Keď model
-nevidí pri hornej stanici aspoň 30 cm snehu, deň sa nehodnotí a karta ukáže **Bez snehu**. Predpoveď
-nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – na to sú odkazy pri každom stredisku.
+„Teraz“ je hodina modelu najbližšia k času čítania, nie meranie – živá meteostanica pri strediskách nie
+je. Prvý deň predpovede je dnešok, kým lanovky bežia (9:00–16:00), potom zajtrajšok. Prepínač 3 dni /
+5 dní funguje aj bez JavaScriptu. Pruhy dobré / ujde / zlé, „Bez snehu“ a 10-dňový výhľad zo stránky
+odišli (rozhodnutie majiteľa 9. 12. 2026); ich výpočet beží ďalej a ukladá sa do logu sezóny, aby sa dal
+v máji 2027 overiť. Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke – na to sú
+zatiaľ odkazy pri každom stredisku; otvorené lanovky a zjazdovky (11c) a webkamery (11d) sú ďalšie kroky.
 
 ## Ako sa počíta
 
-- **Dve stanice na stredisko:** najnižšia a najvyššia stanica lanovky (súradnice z OpenStreetMap,
-  výšky staníc, nie marketingové rozpätia). Open-Meteo pri `elevation=` prepočíta len teplotu; zrážky,
+- **Tri stanice na stredisko:** najnižšia a najvyššia stanica lanovky a od kroku 11a stredná (skutočná
+  medzistanica, inak stred trate hlavného vleku; súradnice z OpenStreetMap, výšky staníc, nie
+  marketingové rozpätia). Hodnotenie dňa a prašan počítajú len s dolnou a hornou. Open-Meteo pri `elevation=` prepočíta len teplotu; zrážky,
   nárazy a slnko sú hodnoty bunky modelu. O daždi či snehu preto rozhoduje teplota stanice (do +1 °C
   sneh, 7 cm snehu = 10 mm vody).
 - **Deň** sa posudzuje za čas prevádzky lanoviek. Zlý = dážď dole aspoň 1 mm alebo nárazy hore nad
   60 km/h; ujde = slabý dážď (od 0,2 mm), nárazy nad 40 km/h, mäkký sneh (dole aspoň pol dňa nad 3 °C)
-  alebo menej ako hodina slnka; dobrý = nič z toho. Stránka neukazuje áno/nie, ale pravdepodobnosti:
-  každé pravidlo má logistickú krivku kalibrovanú na staniciach GeoSphere, „dobré“ je súčin, že nenastane
-  žiadne z nich. Pod názvom strediska sú zložky od 20 % a pri najbližšom dni inverzia od 50 %
-  (METODIKA §4.5–4.6).
+  alebo menej ako hodina slnka; dobrý = nič z toho. Počítajú sa pravdepodobnosti: každé pravidlo má
+  logistickú krivku kalibrovanú na staniciach GeoSphere, „dobré“ je súčin, že nenastane žiadne z nich
+  (METODIKA §4.5–4.6). Od kroku 11b sa na stránke nekreslia, idú len do logu sezóny.
 - **Predpoklad snehu:** modelová výška snehu ICON-D2 pri hornej stanici o 9:00 dáva pravdepodobnosť
   pokrývky aspoň 30 cm; pod 50 % „Bez snehu“. Ďalšie dni berú túto úroveň a pridajú k nej zmenu podľa
-  svojho modelu (§4.7).
+  svojho modelu (§4.7). Stránka od kroku 11b ukazuje priamo modelovú výšku snehu pri každej stanici.
+- **Počasie v troch výškach:** teplota prepočítaná na výšku stanice; vietor a „hmla“ (stanica v oblaku)
+  z tlakových hladín modelu – neoverený odhad; obloha jedným slovom (sneží / prší od 0,2 mm za hodinu,
+  hmla, jasno až zamračené); nový sneh do rána pre každú stanicu tým istým pravidlom ako prašan (§4.9).
 - **Prašan** = aspoň 15 cm nového snehu pri hornej stanici od 9:00 predošlého dňa do 9:00.
   Pravdepodobnosť je z kalibrovaného rozdelenia, ktoré sa s predstihom rozširuje; od 20 % svieti
   **POWDER ALERT** (prvé dva dni) alebo **POWDER POZOR** (tretí deň). „Okolo / až“ = medián a
   90. percentil, k tomu suchý / vlhší / mokrý podľa teploty počas sneženia (§4.1–4.4).
 - **Lavíny:** stupeň 1–5 mikroregiónu EAWS, v ktorom leží horná stanica, zo správy LWD Kärnten
-  ([lawinen.report](https://lawinen.report/)), s výškou, denným chodom a tendenciou. Len pre najbližší
-  deň a len pre voľný terén mimo zjazdoviek (§4.8).
+  ([lawinen.report](https://lawinen.report/)), s výškou, denným chodom a tendenciou; v tabuľke „Teraz“
+  stupeň platný vo výške každej stanice. Len pre deň správy a len pre voľný terén mimo zjazdoviek (§4.8).
 - **10-dňový výhľad:** podiely 51 scenárov ansámblu, nekalibrované; kalibrácia príde z logu sezóny
-  2026/27.
+  2026/27. Od kroku 11b sa nekreslí, zbiera sa len do logu.
 
 Chýbajúce dáta sa nikdy nepočítajú ako nula: deň bez potrebnej hodnoty je „Nedostatok dát“ a percentá
 ansámblu majú vždy menovateľ 51. Prahy sú v `src/config.ts` (`SKI_CONFIG.rules`), krivky a zákony v
@@ -166,7 +171,7 @@ dátumom sú v METODIKA §2.
 | 9 – lavínový stupeň | 16. 10. 2026 | stupeň EAWS regiónu hornej stanice na karte najbližšieho dňa | §4.8 |
 | 10 – review a opravy | 23.–24. 10. 2026 | review kódu, skriptov, dokumentácie a CI; 10a jeden README (TODO.md zlúčené), opravy METODIKA; 10b stránka a log: platná lavínová správa, obnova otvorenej stránky, časové limity, log bez straty riadku; 10c CI: akcie v7, limit 20 min, ručný beh mimo sezóny mimo logu; 10d čísla: BSS brány pokrývky 0,31 namiesto 0,46 (klimatológia z dlhých radov), backtest na úplnom archíve ICON-D2 s orezaným ΔHS, krivky bez zmeny | §2, §4.7, §4.8, §5.1, §5.2, §5.5 |
 
-| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). Čaká: 11b rozhranie, 11c prevádzka a snehová správa, 11d webkamery, 11e upratanie | §2, §4.9 |
+| 11 – nové rozhranie | od 9. 12. 2026 | počasie dole / v strede / hore, prevádzka stredísk, webkamery. **11a hotový:** stredné stanice, päť dní z IFS, vietor a oblak vo výške stanice z tlakových hladín, nový sneh a výška snehu po staniciach, hodinové „teraz“, lavínový stupeň podľa výšky; snímka v7, stránka zatiaľ rovnaká (tabuľka má 5 dní). **11b hotový:** blok na stredisko – tabuľka „Teraz“ (dole / stred / hore) a predpoveď s dňami v riadkoch a prepínačom 3 / 5 dní, POWDER ALERT pri dni a nad tabuľkami, lavínový stupeň podľa výšky; pruhy, „Bez snehu“ a 10-dňový výhľad zo stránky preč (počítajú sa ďalej do logu); mokrá hodina od 0,2 mm. Čaká: 11c prevádzka a snehová správa, 11d webkamery, 11e upratanie | §2, §4.9 |
 
 ## Sezóna 2026/27
 
@@ -176,8 +181,8 @@ dátumom sú v METODIKA §2.
 - **1. 11. – CI štartuje.** Po prvom behu: pribudol commit s `docs/` a `data/prospective/2026-27.jsonl`;
   riadok má `stations` (6 staníc) aj `members` (51 hodnôt od D+1); ~3 riadky denne po 17–24 kB. Ak log CI
   hlási „log bude bez staníc“, pozrieť `pointsUrl` a limity Open-Meteo.
-- **Koniec novembra – prvá lavínová správa** (2025/26 vyšla 28. 11.): karty ukazujú stupeň a odkaz
-  „Lavínová správa“. Ak nie, overiť, či existuje
+- **Koniec novembra – prvá lavínová správa** (2025/26 vyšla 28. 11.): tabuľka „Teraz“ má v riadku Lavíny stupne a pod
+  ňou je veta zo správy a odkaz „Lavínová správa“. Ak nie, overiť, či existuje
   `https://static.avalanche.report/bulletins/<dátum>/<dátum>_AT-02_de_CAAMLv6.json`; pri zmene adresy
   stačí upraviť `avalanche` v `src/config.ts`.
 - **Počas sezóny** sa koeficienty nemenia (METODIKA §7). Opravy kódu a UI sú možné; pri zmene tvaru

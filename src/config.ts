@@ -159,7 +159,7 @@ export const SKI_CONFIG = {
   },
   /**
    * The weather at the three heights of a resort (step 11a). These are display choices, not verified
-   * thresholds: an hour counts as wet from `precipMinMm`; a station is "in cloud" when the model's
+   * thresholds: an hour counts as wet from `precipMinMm` (0.1 mm named two hours of drizzle "rain"); a station is "in cloud" when the model's
    * cloud cover at its height (between pressure levels) reaches `inCloudPct`; otherwise the sky is
    * named from the cell's total cloud cover. A day is named after rain or snow from `wetHours` wet
    * lift hours, after cloud from `fogHours` lift hours in cloud. `currentHours` is how far past the
@@ -167,7 +167,7 @@ export const SKI_CONFIG = {
    * `treelineM` (the Nockberge forest ends at about 1900-2000 m).
    */
   weather: {
-    precipMinMm: 0.1,
+    precipMinMm: 0.2,
     inCloudPct: 80,
     sky: { clearPct: 20, partlyPct: 60, cloudyPct: 90 },
     wetHours: 2,

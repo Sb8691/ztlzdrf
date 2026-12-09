@@ -22,7 +22,7 @@ export function clientBundle(): string {
 }
 
 export interface ClientRender {
-  renderSki(snapshot: unknown, nowMs: number): string;
+  renderSki(snapshot: unknown, nowMs: number, view?: { days?: number }): string;
   renderMetaText(snapshot: unknown, nowMs: number | null): string;
 }
 
@@ -37,7 +37,7 @@ const STYLES = `
   --page: #f7f7f5; --surface: #ffffff; --text: #1d2125; --muted: #5e6871;
   --hairline: #e3e5e4; --grid: #ebedec; --accent: #2f6fb0;
   --top: #2a78d6; --base: #eb6834; --lift: rgba(42, 120, 214, 0.07); --ref: #8a949c;
-  --good: #0ca30c; --fair: #fab219; --bad: #d03b3b;
+  --sun: #c98a00; --on-accent: #ffffff; --band: #f1f3f2;
   --warn-bg: #fdf3e7; --warn-text: #7a4a12;
 }
 @media (prefers-color-scheme: dark) {
@@ -46,6 +46,7 @@ const STYLES = `
     --page: #14171a; --surface: #1c2024; --text: #e8eaec; --muted: #9aa4ad;
     --hairline: #2b3137; --grid: #272d33; --accent: #6fb1e8;
     --top: #3987e5; --base: #d95926; --lift: rgba(57, 135, 229, 0.10); --ref: #7d8790;
+    --sun: #e8b33a; --on-accent: #10151a; --band: #23282d;
     --warn-bg: #33291a; --warn-text: #e8c489;
   }
 }
@@ -58,8 +59,7 @@ body {
 .sk-wrap { max-width: 1000px; margin: 0 auto; }
 a { color: var(--accent); }
 header.sk-head { padding: 32px 0 4px; }
-h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 4px; font-weight: 650; letter-spacing: -0.01em; }
-.sk-sub { margin: 0 0 10px; color: var(--muted); }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 6px; font-weight: 650; letter-spacing: -0.01em; }
 .sk-meta { margin: 0; font-size: 0.82rem; color: var(--muted); }
 .sk-warn, #sk-status {
   margin: 12px 0 0; padding: 10px 12px; border-radius: 8px;
@@ -70,56 +70,66 @@ button {
   background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px;
 }
 button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html { scroll-behavior: smooth; }
 #sk-refresh { margin-top: 14px; padding: 10px 16px; min-height: 44px; font-weight: 550; }
 #sk-refresh[disabled] { opacity: 0.6; cursor: progress; }
 
-.sk-section { margin: 34px 0 0; }
-.sk-section h2 { margin: 0; font-size: 1.2rem; font-weight: 620; }
-.sk-section h2::first-letter { text-transform: uppercase; }
-.sk-src { margin: 2px 0 14px; font-size: 0.82rem; color: var(--muted); }
-.sk-note { margin: -6px 0 10px; font-size: 0.82rem; color: var(--muted); }
-
-.sk-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
-.sk-status i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-.sk-good i, i.sk-good { background: var(--good); }
-.sk-fair i, i.sk-fair { background: var(--fair); }
-.sk-bad i, i.sk-bad { background: var(--bad); }
+.sk-src { margin: 14px 0 4px; font-size: 0.82rem; color: var(--muted); }
+.sk-note { margin: 0; font-size: 0.82rem; color: var(--muted); }
 .sk-none { font-weight: 400; font-style: italic; color: var(--muted); }
 
-.sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.sk-card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; padding: 14px 14px 10px; }
-.sk-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.sk-card h3 { margin: 0; font-size: 1rem; font-weight: 620; }
-.sk-flag { margin: 8px 0 0; font-size: 0.86rem; }
-.sk-why { margin: 4px 0 10px; font-size: 0.86rem; color: var(--muted); }
-.sk-card dl { margin: 0; font-size: 0.88rem; }
-.sk-card dl div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-top: 1px solid var(--grid); }
-.sk-card dt { color: var(--muted); }
-.sk-card dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
-.sk-links { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 8px 0 0; font-size: 0.88rem; }
+/* The 3 / 5 day switch: two radio buttons ahead of the resorts, their labels inside each of them. */
+.sk-daysw { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.sk-defs { position: absolute; }
+.sk-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+.sk-nav a { padding: 7px 13px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 550; text-decoration: none; }
+
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px; align-items: start; margin: 20px 0 0; }
+.sk-resort { min-width: 0; padding: 16px 14px 8px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; scroll-margin-top: 12px; }
+.sk-resort h2 { margin: 0; font-size: 1.22rem; font-weight: 640; }
+.sk-resort h3 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 18px 0 4px; font-size: 0.98rem; font-weight: 620; }
+.sk-resort h3 small { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+.sk-season { margin: 2px 0 0; font-size: 0.82rem; color: var(--muted); }
+.sk-flag { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lift); font-size: 0.88rem; }
+.sk-links { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 6px 0 0; font-size: 0.88rem; }
 .sk-links a { display: inline-block; padding: 6px 0; }
 
-.sk-scroll { overflow-x: auto; }
-.sk-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.86rem; background: var(--surface); border: 1px solid var(--hairline); border-radius: 10px; }
-.sk-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.sk-table th, .sk-table td { padding: 8px 8px; text-align: left; vertical-align: top; border-top: 1px solid var(--grid); }
-.sk-table thead th { border-top: 0; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
-.sk-table thead th:first-child { width: 3.4rem; }
-.sk-table tbody th { font-weight: 600; white-space: nowrap; }
-.sk-table td { overflow-wrap: anywhere; }
-.sk-table small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.76rem; line-height: 1.35; }
-.sk-share { display: flex; gap: 2px; height: 8px; margin: 3px 0 4px; min-width: 48px; }
-.sk-seg { border-radius: 2px; min-width: 2px; }
-.sk-seg.sk-good { background: var(--good); }
-.sk-seg.sk-fair { background: var(--fair); }
-.sk-seg.sk-bad { background: var(--bad); }
-.sk-prob { display: flex; flex-direction: column; gap: 2px; }
-.sk-prob .sk-share { margin: 0; width: 100%; }
-.sk-prob b { font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
-.sk-card header .sk-prob { flex: none; width: 84px; align-items: flex-end; padding-top: 2px; }
-.sk-card header .sk-prob b { font-size: 0.9rem; }
+.sk-lv { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.88rem; }
+.sk-lv caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.sk-lv th, .sk-lv td { padding: 7px 6px; text-align: left; vertical-align: top; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+.sk-lv thead th, .sk-lv thead td { border-top: 0; padding-top: 2px; font-size: 0.78rem; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sk-lv thead th b { display: block; font-size: 0.86rem; font-weight: 650; color: var(--text); }
+.sk-now thead td { width: 28%; }
+.sk-now .sk-sky { flex-direction: column; align-items: flex-start; gap: 0; }
+.sk-now tbody th { font-weight: 400; color: var(--muted); }
+.sk-now td { font-variant-numeric: tabular-nums; font-weight: 550; }
+.sk-now td .sk-none { font-weight: 400; }
+.sk-sky { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sk-ico { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.sk-ico-clear, .sk-ico-partly { color: var(--sun); }
+.sk-ico-snow, .sk-ico-rain { color: var(--top); }
+.sk-arrow { margin: 0 3px; color: var(--muted); }
+
+.sk-days tbody.sk-day .sk-dayhead th { padding: 7px 8px; background: var(--band); border-top: 0; font-weight: 400; }
+.sk-days tbody.sk-day td { border-top: 0; padding-bottom: 12px; }
+.sk-dayname { font-weight: 650; }
+.sk-dayname::first-letter { text-transform: uppercase; }
+.sk-dayhead th div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.sk-daymeta { flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
+.sk-powder { margin-left: auto; font-size: 0.8rem; white-space: nowrap; }
+.sk-temp { display: block; margin-top: 2px; font-weight: 620; font-variant-numeric: tabular-nums; }
+.sk-days small { display: block; margin-top: 1px; color: var(--muted); font-size: 0.78rem; line-height: 1.35; }
+.sk-days small b { color: var(--text); font-weight: 600; }
+
+.sk-switch { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; font-size: 0.8rem; font-weight: 550; }
+.sk-switch label { padding: 6px 12px; cursor: pointer; user-select: none; }
+.sk-switch label + label { border-left: 1px solid var(--hairline); }
+#sk-d3:checked ~ .sk-grid label[for="sk-d3"], #sk-d5:checked ~ .sk-grid label[for="sk-d5"] { background: var(--accent); color: var(--on-accent); }
+#sk-d3:checked ~ .sk-grid .sk-far { display: none; }
+#sk-d3:focus-visible ~ .sk-grid label[for="sk-d3"], #sk-d5:focus-visible ~ .sk-grid label[for="sk-d5"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .sk-alert { display: inline-block; padding: 1px 6px; border-radius: 4px; background: var(--top); color: #fff; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; vertical-align: 1px; white-space: nowrap; }
-.sk-ava { margin: 8px 0 0; font-size: 0.86rem; }
+.sk-ava { margin: 8px 0 0; font-size: 0.84rem; color: var(--muted); }
 /* EAWS danger-scale colours; the number is always in the badge, never colour alone. */
 .sk-lvl { display: inline-block; min-width: 1.5em; padding: 0 5px; border-radius: 4px; text-align: center; font-weight: 700; line-height: 1.35; color: #1d2125; }
 .sk-lvl1 { background: #ccff66; }
@@ -156,11 +166,11 @@ footer p { margin: 0 0 6px; }
 
 @media (max-width: 560px) {
   h1 { font-size: 1.35rem; }
-  .sk-table { font-size: 0.8rem; }
-  .sk-table th, .sk-table td { padding: 7px 4px; }
-  .sk-table thead th:first-child { width: 2.6rem; }
-  .sk-status { gap: 4px; }
-  .sk-table small { font-size: 0.72rem; }
+  .sk-resort { padding: 14px 10px 6px; }
+  .sk-lv { font-size: 0.84rem; }
+  .sk-lv th, .sk-lv td { padding: 6px 4px; }
+  .sk-now thead td { width: 29%; }
+  .sk-ico { width: 18px; height: 18px; }
 }
 `;
 
@@ -193,14 +203,13 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Lyžiarske podmienky</title>
-<meta name="description" content="Kde a kedy sa oplatí lyžovať: ${names}. Najbližší deň, 3 dni a 10-dňový výhľad." />
+<meta name="description" content="Počasie dole, v strede a hore, nový sneh a lavínový stupeň: ${names}. Teraz a na 5 dní." />
 <style>${STYLES}</style>
 </head>
 <body>
 <div class="sk-wrap">
 <header class="sk-head">
   <h1>Lyžiarske podmienky</h1>
-  <p class="sk-sub">${esc(names)}</p>
   <p class="sk-meta" id="sk-meta">${meta}</p>
   <p id="sk-status" hidden></p>
   <button type="button" id="sk-refresh">Obnoviť predpoveď</button>
@@ -208,8 +217,8 @@ export function renderSkiPage(snapshot: SnapshotLike): string {
 <main id="sk-main">${main}</main>
 <footer>
   <p>Predpoveď nevie, či je stredisko otvorené ani aký je sneh na zjazdovke. Pred cestou pozrite snehovú správu a webkameru.</p>
-  <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2, ECMWF IFS a ensemble).</p>
-  <p>Pravdepodobnosti sú kalibrované na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}
+  <p>Dáta: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (DWD ICON-D2 a ECMWF IFS).</p>
+  <p>Pravdepodobnosť prašanu je kalibrovaná na meraniach <a href="https://data.hub.geosphere.at/" target="_blank" rel="noopener">GeoSphere Austria</a> (CC BY 4.0) a <a href="https://ehyd.gv.at/" target="_blank" rel="noopener">eHYD</a> (Datenquelle: ehyd.gv.at).</p>${avalancheCredit}
 </footer>
 </div>
 <script type="application/json" id="sk-snapshot">${json}</script>
