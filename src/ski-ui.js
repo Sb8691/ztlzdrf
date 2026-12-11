@@ -179,7 +179,7 @@ const CHAR_W = 5.2;
 const TITLE_CHAR_W = 5.9;
 /** A title row's second line (the wind's limits when they do not fit beside the title), and a line of the valley's sentence. */
 const LINE_H = 11;
-// The valley sentence: its first baseline under the temperature row, and the room after its last.
+// The valley sentence (and the base's gust under the wind row): its first baseline under its row, and the room after its last.
 const VALLEY_Y = 2;
 const VALLEY_AFTER = 8;
 /** The CSS pixels of a unit of the chart on a phone, and on a wide screen (from WIDE_PX on). */
@@ -497,6 +497,31 @@ function valleyNote(resort, base, tz) {
   return `dole (${num(resort.base.elevation)}${NB}m) ${when}, do ${num(max, max < 1 ? 1 : 0)}${NB}°C`;
 }
 
+/**
+ * The sentence under the wind row (step 19, the owner's words): the gust at the base station in the
+ * time the wind at the top is strongest - the same hours compared. Only where the model has a forecast
+ * of its own for the base (`basePeak` of daySeries; null otherwise, and nothing is said).
+ */
+function baseGustNote(basePeak, tz) {
+  if (!basePeak) return "";
+  return `Pri dolnej stanici počas najsilnejšieho vetra hore (${clockOf(basePeak.fromMs, tz)}–${clockOf(basePeak.toMs, tz)}): nárazy do${NB}${num(basePeak.kmh)}${NB}km/h.`;
+}
+
+/** A sentence of the chart's 9px text as lines no wider than `room` units, broken between words. */
+function wrapWords(text, room) {
+  if (!text) return [];
+  const out = [];
+  let cur = "";
+  for (const word of text.split(" ")) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (cur && next.length * CHAR_W > room) {
+      out.push(cur);
+      cur = word;
+    } else cur = next;
+  }
+  return [...out, cur];
+}
+
 /** A sentence of the chart's 9px text as lines no wider than `room` units, broken after a comma. */
 function wrapText(text, room) {
   if (!text) return [];
@@ -708,6 +733,10 @@ function daySeries(d, H, cfg) {
   const base = pick("baseTempC", stepS);
   const gust = pick("gustKmh", stepS);
   const wind = pick("windKmh", stepS);
+  // The base's gust while the top's is strongest (step 19), on the stamps the columns stand on; the
+  // gust of a stamp is the strongest since the model's stamp before it, which is the time it names.
+  const peak = gustAtTopPeak(gust.times, gust.data, gust.times.map((t) => at("baseGustKmh", t)));
+  const basePeak = peak ? { fromMs: peak.t - stepS(peak.t) * HOUR_MS, toMs: peak.t, kmh: peak.baseKmh } : null;
 
   // The hours that end within the lift hours, each with the step its model has there: an hour of an
   // hourly stretch is a bar, the hours of one coarser step are one bar together.
@@ -765,6 +794,7 @@ function daySeries(d, H, cfg) {
     base,
     gust,
     wind,
+    basePeak,
     falls,
     vis,
     cloud,
@@ -824,7 +854,7 @@ function fallKey(snow, rain) {
 }
 
 /** A day's chart in words, for a reader who cannot see it - from the same marks the chart draws. */
-function dayWords(d, valley, cfg) {
+function dayWords(d, valley, cfg, baseGust = "") {
   const S = d.series;
   const r = cfg.rules;
   const tz = cfg.timezone;
@@ -845,6 +875,7 @@ function dayWords(d, valley, cfg) {
     };
     out.push([`nárazy do ${num(S.gustMax)}${NB}km/h`, overAt(r.gustFairKmh), overAt(r.gustBadKmh)].filter(Boolean).join(", "));
   } else out.push("nárazy bez údaja");
+  if (baseGust) out.push(baseGust.replace(/\.$/, "").replace(/^Pri/, "pri"));
   if (!S.fallKnown) out.push("zrážky bez údaja");
   else {
     const fall = [S.anySnow ? `nový sneh ${num(S.snowCm, 1)}${NB}cm` : "", S.anyRain ? `dážď ${num(S.rainMm, 1)}${NB}mm` : ""].filter(Boolean);
@@ -867,7 +898,8 @@ function dayWords(d, valley, cfg) {
  * `shared` is what the resort's days have in common, so that a tab changes neither a row's scale nor the
  * chart's height: the values every row's scale must hold (`temp`, `wind`, `fall`), whether a day is
  * under way (`nowRow`: every day keeps the row of the word "teraz"), the most lines the valley's
- * sentence takes (`valleyMax`) and this day's (`valley`), whether a day has anything falling
+ * sentence takes (`valleyMax`) and this day's (`valley`), the same for the base's gust under the wind
+ * row (`baseGustMax`, `baseGust`), whether a day has anything falling
  * (`fallPanel`, with the kinds in `anySnow` and `anyRain`: a dry day then has the panel too, with a
  * sentence in it) and whether a day has a stamp without visibility (`visEmpty`) or without cloud cover (`cloudEmpty`). `widthPx` is the room
  * the page gives the chart (renderSki's `view.width`).
@@ -889,6 +921,7 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
   const dot = (line, big) => (line.coarse ? (big ? 2.2 : 1.6) : 0);
 
   const valley = shared.valley.get(d) || [];
+  const baseGust = shared.baseGust.get(d) || [];
   const temp = asDrawn(S.temp);
   const wind = asDrawn(S.wind);
   // A gust column is half an hour of the axis wide, whatever the model's step: a day of the coarser
@@ -924,6 +957,11 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
         under: (yOf) => gustBars(S.gust, xOf, yOf, x0, x1, barW),
       }
     ),
+    // The base's gust in the hours of the top's strongest wind (step 19), close under the wind row
+    // like the valley's sentence under the temperature; every day keeps the room of the longest one.
+    ...(shared.baseGustMax
+      ? [{ svg: baseGust.map((t, k) => `<text class="sk-rownote" x="${x0}" y="${VALLEY_Y + k * LINE_H}">${esc(t)}</text>`).join(""), height: VALLEY_Y + (shared.baseGustMax - 1) * LINE_H + VALLEY_AFTER }]
+      : []),
     // Snow and rain share a panel (step 14c, the owner's "Zrážky") on one scale in millimetres of water
     // an hour: white for snow, light blue for rain (step 14d). Every day of the resort has it once one
     // of them has something falling, so the tabs are of one height; a dry day says so inside it.
@@ -1008,7 +1046,7 @@ function dayChart(resort, d, shared, cfg, nowMs, widthPx) {
 
   const label =
     `${resort.name}, ${dayName(d.date, nowMs, cfg)}, ${resort.top.name} ${num(resort.top.elevation)}${NB}m, prevádzka ${hourText(hrs.open)}${NB}–${NB}${hourText(hrs.close)}` +
-    `${outlook ? `, menej presná predpoveď` : ""}: ${dayWords(d, valley.join(" "), cfg).join("; ")}`;
+    `${outlook ? `, menej presná predpoveď` : ""}: ${dayWords(d, valley.join(" "), cfg, baseGust.join(" ")).join("; ")}`;
   return (
     `<div class="sk-plot"><svg class="sk-svg sk-liftsvg" viewBox="0 0 ${W.toFixed(0)} ${height}" role="img" aria-label="${esc(label)}">${body}</svg></div>` +
     // Without anything falling on any of the resort's days there is no panel, only this line in each.
@@ -1192,6 +1230,7 @@ function daysSection(resort, days, page, cfg, nowMs, widthPx, linksHtml = "") {
   const drawn = days.filter((d) => d.series);
   const all = (f) => drawn.flatMap((d) => f(d.series)).filter(has);
   const valley = new Map(drawn.map((d) => [d, wrapText(valleyNote(resort, d.series.base, tz), W - PAD.left - 4)]));
+  const baseGust = new Map(drawn.map((d) => [d, wrapWords(baseGustNote(d.series.basePeak, tz), W - PAD.left - 4)]));
   const anySnow = drawn.some((d) => d.series.anySnow);
   const anyRain = drawn.some((d) => d.series.anyRain);
   const shared = {
@@ -1204,6 +1243,8 @@ function daysSection(resort, days, page, cfg, nowMs, widthPx, linksHtml = "") {
     nowRow: days.some((d) => nowMs >= d.day.openMs && nowMs <= d.day.closeMs),
     valley,
     valleyMax: Math.max(0, ...[...valley.values()].map((lines) => lines.length)),
+    baseGust,
+    baseGustMax: Math.max(0, ...[...baseGust.values()].map((lines) => lines.length)),
     visEmpty: drawn.some((d) => !d.series.vis.length || d.series.vis.some((c) => !c.level)),
     cloudEmpty: drawn.some((d) => !d.series.cloud.length || d.series.cloud.some((c) => !c.level)),
   };

@@ -1142,6 +1142,36 @@ function resortPoints(points, cfg, r) {
   return { top, base };
 }
 
+/** Whether two stations are answered from different cells of a model: `a` and `b` are the cells'
+ * centres as Open-Meteo names them in its response (parsePoints' `grid`). Unknown is not "different". */
+function ownCell(a, b) {
+  const known = (g) => !!g && typeof g.latitude === "number" && typeof g.longitude === "number";
+  return known(a) && known(b) && (a.latitude !== b.latitude || a.longitude !== b.longitude);
+}
+
+/**
+ * The gust at the base while the wind at the top is strongest (step 19, the owner: the same hours
+ * compared, not two maxima of the day that may come at different times). `times` are the stamps the
+ * chart draws, `topGust` and `baseGust` their gusts. Returns the stamp of the top's strongest gust - the
+ * first of equal ones - with both gusts there, or null when the top has no gust or the base none at
+ * that stamp (a base without a cell of its own has none at all). A gust is the strongest of the time
+ * since the model's stamp before, so the two are the same stretch of time.
+ *
+ * @param {number[]} times
+ * @param {(number | null)[]} topGust
+ * @param {(number | null)[]} baseGust
+ * @returns {{ t: number, topKmh: number, baseKmh: number } | null}
+ */
+export function gustAtTopPeak(times, topGust, baseGust) {
+  const known = (v) => typeof v === "number" && Number.isFinite(v);
+  let k = -1;
+  times.forEach((_, i) => {
+    if (known(topGust[i]) && (k < 0 || topGust[i] > topGust[k])) k = i;
+  });
+  if (k < 0 || !baseGust || !known(baseGust[k])) return null;
+  return { t: times[k], topKmh: topGust[k], baseKmh: baseGust[k] };
+}
+
 /**
  * The hourly lines behind the lift-hours chart (step 12b), over [fromMs, toMs]:
  * temperature at the top and at the base, the cell's 10 m wind (meanWind), gust and
@@ -1149,12 +1179,16 @@ function resortPoints(points, cfg, r) {
  * whether the top station is in cloud (`topInCloud`, as in levelHour) - and, added by addVisibility, the
  * visibility model's `visibilityM`. Since step 14 also what the day's word for the sky needs (liftDay):
  * the top station's word for the hour (`sky`) and the cell's cloud cover (`cloudPct`), and the lines
- * come from both deterministic horizons. A missing value is null in its line.
+ * come from both deterministic horizons. Since step 19 the gust at the base (`baseGustKmh`) - only
+ * where the model has a cell of its own for the base station (ownCell): the gust is the cell's, not
+ * the station's, so in the top's cell it would be the top's gust said twice. A missing value is null
+ * in its line.
  */
 function liftLines(stations, cfg, fromMs, toMs) {
   const { top, base } = stations;
-  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], precipMm: [], snowCm: [], topInCloud: [], sky: [], cloudPct: [] };
+  const out = { timesMs: [], topTempC: [], baseTempC: [], windKmh: [], gustKmh: [], baseGustKmh: [], precipMm: [], snowCm: [], topInCloud: [], sky: [], cloudPct: [] };
   if (!top || !base) return out;
+  const baseOwn = ownCell(base.point.grid, top.point.grid);
   const tm = top.point.members[0];
   const bm = base.point.members[0];
   const tIdx = indexByTime(top.point.timesMs);
@@ -1169,6 +1203,7 @@ function liftLines(stations, cfg, fromMs, toMs) {
     out.baseTempC.push(j === undefined ? null : oneDecimal(bm.temperature[j]));
     out.windKmh.push(wholeNumber(h.windKmh));
     out.gustKmh.push(wholeNumber(tm.gust[i]));
+    out.baseGustKmh.push(baseOwn && j !== undefined ? wholeNumber(bm.gust[j]) : null);
     out.precipMm.push(oneDecimal(h.precipMm));
     out.snowCm.push(h.precipMm === null || h.tempC === null ? null : round3(snowCm(h.precipMm, h.tempC, cfg.rules)));
     out.topInCloud.push(h.inCloud);
@@ -1543,8 +1578,10 @@ export function buildOperations(cfg, status, snow, earlier = null) {
  * the model's own (step 15); `liftHourly` loses `sunS`, which only the day heads of step 14 read.
  * 14 (9 Dec 2026): `windKmh` (in `liftHourly` and behind "now") is the cell's 10 m wind on its model's
  * own step, no longer the wind between pressure levels on theirs (step 16) - an older snapshot's would
- * be drawn above its gusts, and hourly where the levels are three-hourly. */
-export const SKI_SNAPSHOT_VERSION = 14;
+ * be drawn above its gusts, and hourly where the levels are three-hourly. 15 (11 Dec 2026):
+ * `baseGustKmh` in `liftHourly` (step 19: the base's gust under the wind row; an older snapshot has
+ * none and its page says nothing there). */
+export const SKI_SNAPSHOT_VERSION = 15;
 
 /** @typedef {ReturnType<typeof parseAvalanche>} Avalanche */
 

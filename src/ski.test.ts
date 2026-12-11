@@ -25,6 +25,7 @@ import {
   dayQuality,
   daySky,
   firstSkiDate,
+  gustAtTopPeak,
   horizonDates,
   horizonUrl,
   inSeason,
@@ -489,8 +490,8 @@ test("POWDER_SNEH: stupeň podľa poradia dňa, značka ALERT od prahu p* = 1 / 
 
 test("snímka: powderSnow na deterministických dňoch, ansámbel bez zákona, konfigurácia sedí s fitom", () => {
   const snap = snapshotFor();
-  assert.equal(snap.version, 14);
-  assert.equal(SKI_SNAPSHOT_VERSION, 14);
+  assert.equal(snap.version, 15);
+  assert.equal(SKI_SNAPSHOT_VERSION, 15);
   assert.equal(snap.horizons.short.powderLaw, "ecmwf_ifs");
   assert.equal(snap.horizons.now.powderLaw, "icon_d2");
   assert.equal(snap.horizons.long.powderLaw, null);
@@ -1106,12 +1107,15 @@ test("log predpovedí: v mesiacoch cronu do data/prospective/, mimo nich do doč
 
 const R = cfg.resorts.length;
 type Current = { timesMs: number[]; gustKmh: (number | null)[]; levels: Record<"base" | "top", { tempC: (number | null)[]; precipMm: (number | null)[]; windKmh: (number | null)[]; sky: (string | null)[]; inCloud: (boolean | null)[] } | null> };
-type LiftHourly = { timesMs: number[]; topTempC: (number | null)[]; baseTempC: (number | null)[]; windKmh: (number | null)[]; gustKmh: (number | null)[]; precipMm: (number | null)[]; snowCm: (number | null)[]; topInCloud: (boolean | null)[]; sky: (string | null)[]; cloudPct: (number | null)[]; visibilityM?: (number | null)[] };
+type LiftHourly = { timesMs: number[]; topTempC: (number | null)[]; baseTempC: (number | null)[]; windKmh: (number | null)[]; gustKmh: (number | null)[]; baseGustKmh: (number | null)[]; precipMm: (number | null)[]; snowCm: (number | null)[]; topInCloud: (boolean | null)[]; sky: (string | null)[]; cloudPct: (number | null)[]; visibilityM?: (number | null)[] };
 
 /** A snapshot from responses that carry the weather columns of every resort's two stations. */
-function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fetchedAtMs?: number; shortMeta?: object | null } = {}) {
+function weatherSnapshot(opts: { now?: Fill; short?: Fill; levels?: unknown; fetchedAtMs?: number; shortMeta?: object | null; cells?: (key: HorizonKey, point: number) => number } = {}) {
   const range = (key: HorizonKey) => requestDates(cfg, key, DAY);
-  const data = (key: HorizonKey, fill: Fill | undefined) => response(range(key).startDate, range(key).endDate, fill ?? (() => ({})), 1);
+  // Every point is answered from one cell of the model unless a test names the cells (`cells`: a
+  // number per point of a horizon, equal numbers are one cell).
+  const data = (key: HorizonKey, fill: Fill | undefined) =>
+    response(range(key).startDate, range(key).endDate, fill ?? (() => ({})), 1).map((p, n) => (opts.cells ? { ...p, latitude: 46.9 + opts.cells(key, n) / 100 } : p));
   return buildSkiSnapshot(
     {
       now: { data: data("now", opts.now), meta: null },
@@ -2317,6 +2321,59 @@ test("stránka, graf dňa: nárazy sú stĺpce jednej farby, jeden na hodinu, pr
   assert.match(style, /--gust: #a9dcae;/);
   assert.match(style, /\.sk-bar\.sk-gust \{ fill: var\(--gust\); \}/);
   assert.doesNotMatch(style.slice(style.indexOf("<style>"), style.indexOf("</style>")), /sk-band|sk-warn1|sk-warn2/);
+});
+
+test("stránka, graf dňa: pod vetrom nárazy pri dolnej stanici v čase najsilnejšieho vetra hore – tie isté hodiny, nie dve denné maximá; len keď má dolná stanica vlastnú bunku modelu", () => {
+  // The rule itself: the stamp of the top's strongest gust, the first of equal ones, with the base's
+  // gust at that stamp; nothing without a gust at the top or without the base's at that stamp.
+  assert.deepEqual(gustAtTopPeak([1, 2, 3, 4], [30, 70, 70, 20], [5, 25, 40, 45]), { t: 2, topKmh: 70, baseKmh: 25 });
+  assert.equal(gustAtTopPeak([1, 2, 3], [30, 70, 50], [5, null, 40]), null);
+  assert.equal(gustAtTopPeak([1, 2], [null, null], [5, 6]), null);
+  assert.equal(gustAtTopPeak([], [], []), null);
+
+  const render = clientRender();
+  // The top of the first resort: gusts to 70 km/h at noon. Its base: 25 km/h at noon and 40 km/h at
+  // 15:00, the base's own maximum of the day - which the sentence must not name.
+  const topGust: Record<number, number> = { 9: 30, 10: 45, 11: 61, 12: 70, 13: 50, 14: 35, 15: 30, 16: 20 };
+  const baseGust: Record<number, number> = { 9: 12, 10: 15, 11: 22, 12: 25, 13: 30, 14: 35, 15: 40, 16: 18 };
+  const hourOf = (t: number) => (t - at(0)) / HOUR_MS;
+  const windy: Fill = (p, m, t) => ({ ...wetDay(p, m, t), ...(t >= at(9) && t <= at(16) && (p === TOP || p === BASE) ? { gust: (p === TOP ? topGust : baseGust)[hourOf(t)] } : {}) });
+  // Every station in a cell of its own in both models - but the second resort's two stations share
+  // one in the fine model, and the first resort's in the coarser one.
+  const cells = (key: HorizonKey, point: number) => (key === "now" ? (point === 3 ? 2 : point) : point === BASE ? TOP : point);
+  const snap = weatherSnapshot({ now: windy, short: outlook, cells });
+  assert.deepEqual([9, 12, 15].map((h) => lineAt(liftHourlyOf(snap), "baseGustKmh", at(h))), [12, 25, 40]);
+  assert.ok(liftHourlyOf(snap, 1).baseGustKmh.every((v) => v === null), "spoločná bunka: nárazy dole nie sú vlastná predpoveď");
+  assert.ok(liftHourlyOf(snap, 0, "short").baseGustKmh.every((v) => v === null));
+  assert.equal(lineAt(liftHourlyOf(snap, 1, "short"), "baseGustKmh", at(13, D2)), 10);
+
+  const noteOf = (view: string) => [...view.matchAll(/<text class="sk-rownote" x="34" y="[\d.]+">([^<]+)</g)].map((m) => m[1]);
+  const block = resortHtml(render.renderSki(snap, at(10) + 20 * 60_000));
+  const views = [0, 1, 2, 3].map((k) => viewOf(block, k));
+  // The gust of 12:00 is the strongest of the hour before it: that hour is named, with the base's 25.
+  assert.equal(noteOf(views[0]).join(" "), `Pri dolnej stanici počas najsilnejšieho vetra hore (11:00–12:00): nárazy do${NBSP}25${NBSP}km/h.`);
+  assert.ok(noteOf(views[0]).length <= 2 && noteOf(views[0]).every((line) => line.length * 5.2 <= 360 - 34 - 4), String(noteOf(views[0])));
+  // It stands in the wind's row, after its columns and before the next row's title.
+  const wind = views[0].split(">Vietor (km/h)</text>")[1];
+  assert.ok(wind.indexOf('class="sk-bar sk-gust"') < wind.indexOf('class="sk-rownote"') && wind.indexOf('class="sk-rownote"') < wind.indexOf(">Zrážky (mm za hodinu)</text>"));
+  // In words too, for a reader who cannot see the chart.
+  assert.ok(labelOf(views[0]).includes(`nad 60${NBSP}km/h (lanovky môžu stáť) 11:00–12:00; pri dolnej stanici počas najsilnejšieho vetra hore (11:00–12:00): nárazy do${NBSP}25${NBSP}km/h; `), labelOf(views[0]));
+  // The days of the coarser model have no cell of their own for this resort's base: nothing is said,
+  // and the room of the sentence stays, so the rows are at one place in every tab.
+  assert.deepEqual(modelsOf(block), ["fine", "fine", "coarse", "coarse"]);
+  assert.deepEqual(noteOf(views[2]), []);
+  assert.doesNotMatch(labelOf(views[2]), /pri dolnej stanici/);
+  for (const v of views) assert.deepEqual(rowTops(v), rowTops(views[0]));
+  // A resort whose stations share the fine model's cell and not the coarser one's: the sentence only
+  // on the coarser days, over the model's three hours before its stamp of the strongest gust.
+  const second = resortHtml(render.renderSki(snap, at(10) + 20 * 60_000), 1);
+  assert.deepEqual(modelsOf(second), ["fine", "fine", "coarse", "coarse"]);
+  assert.deepEqual(noteOf(viewOf(second, 0)), []);
+  assert.equal(noteOf(viewOf(second, 2)).join(" "), `Pri dolnej stanici počas najsilnejšieho vetra hore (7:00–10:00): nárazy do${NBSP}10${NBSP}km/h.`);
+  // Without a cell of its own anywhere (every fixture before step 19) the row is not there at all.
+  const plain = resortHtml(render.renderSki(weatherSnapshot({ now: windy, short: outlook }), at(10) + 20 * 60_000));
+  assert.doesNotMatch(plain, /sk-rownote|dolnej stanici/);
+  assert.match(renderSkiPage(snap), /\.sk-rownote \{ fill: var\(--text\); font-size: 9px; \}/);
 });
 
 test("stránka, dni z IFS: hodnoty len v kroku modelu – hodinové do 90 h po behu, potom trojhodinové s bodmi; viditeľnosť s hladinami vždy trojhodinová, vietor v kroku nárazov; hodiny medzi nimi sa nedopočítavajú", () => {

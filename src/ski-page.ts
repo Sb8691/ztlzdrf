@@ -201,6 +201,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
    the pale amber fill would not carry a 2px line. The valley's sentence under that row. */
 .sk-line.sk-warm { stroke: var(--warn-2); }
 .sk-valley { fill: var(--warn-text); font-size: 9px; font-weight: 600; }
+/* A row's plain sentence under it: the base station's gust under the wind (step 19). */
+.sk-rownote { fill: var(--text); font-size: 9px; }
 /* A point of a line whose model gives a value only every third hour (step 15), in the line's colour. */
 .sk-pt.sk-top, .sk-pt.sk-mean { fill: var(--top); }
 .sk-pt.sk-warm { fill: var(--warn-2); }
