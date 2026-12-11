@@ -1690,6 +1690,54 @@ export function windOverGust(responses, cfg) {
   return out;
 }
 
+/** Whether `isoDate` lies in a resort's usual season ("MM-DD" to "MM-DD", over the new year); true
+ * without one. */
+export function inSeason(resort, isoDate) {
+  const s = resort && resort.season;
+  if (!s) return true;
+  const md = isoDate.slice(5);
+  return s.opens <= s.closes ? md >= s.opens && md <= s.closes : md >= s.opens || md <= s.closes;
+}
+
+/**
+ * The resorts of one lift day in the order of the page's one-sentence answer (step 18, "Dnes je
+ * najlepšie ..."). It has no number of its own - only an order of values the page already has:
+ *
+ *   1. A resort that runs. Its own report decides (`liftsOpen` > 0); without a report (`null`) the
+ *      usual season does (`inSeason`). The others never win.
+ *   2. The day's verdict by the day rules (judgeDay): good before fair before bad. A resort without a
+ *      verdict (a missing input) is not ranked.
+ *   3. More open pistes by the resort's report - only when every ranked resort reports them, so an
+ *      unknown count is never read as zero.
+ *   4. The higher calibrated chance of a good day (`goodPct`), then the weaker strongest gust.
+ *
+ * `best` are the ids that share the first place - more than one when every key above is equal.
+ * `kind`: "best" (one), "tie" (several), "allBad" (the first place itself has a bad verdict), "closed"
+ * (no resort runs) or "unknown" (some run, none has a verdict).
+ *
+ * @param {{ id: string, status: "good" | "fair" | "bad" | null, goodPct: number | null, maxGustKmh: number | null, liftsOpen: number | null, slopesOpen: number | null, inSeason: boolean }[]} entries
+ * @returns {{ kind: "best" | "tie" | "allBad" | "closed" | "unknown", best: string[], ranked: string[] }}
+ */
+export function rankResorts(entries) {
+  const running = entries.filter((e) => (e.liftsOpen === null || e.liftsOpen === undefined ? e.inSeason : e.liftsOpen > 0));
+  const judged = running.filter((e) => e.status === "good" || e.status === "fair" || e.status === "bad");
+  if (!judged.length) return { kind: running.length ? "unknown" : "closed", best: [], ranked: [] };
+  const known = (v) => v !== null && v !== undefined;
+  const byPistes = judged.every((e) => known(e.slopesOpen));
+  const tier = { good: 0, fair: 1, bad: 2 };
+  // Each key as "smaller is better"; an unknown chance or gust comes after every known one.
+  const keys = (e) => [tier[e.status], byPistes ? -e.slopesOpen : 0, known(e.goodPct) ? -e.goodPct : Infinity, known(e.maxGustKmh) ? e.maxGustKmh : Infinity];
+  const compare = (a, b) => {
+    const ka = keys(a);
+    const kb = keys(b);
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i] ? -1 : 1;
+    return 0;
+  };
+  const ranked = [...judged].sort(compare);
+  const best = ranked.filter((e) => compare(e, ranked[0]) === 0).map((e) => e.id);
+  return { kind: ranked[0].status === "bad" ? "allBad" : best.length > 1 ? "tie" : "best", best, ranked: ranked.map((e) => e.id) };
+}
+
 /**
  * Whether a snapshot should be fetched again (step 10b): it is at least `maxAgeMinutes` old, it was
  * made for a first lift day that has passed (once the lifts close the next one is tomorrow), or the
